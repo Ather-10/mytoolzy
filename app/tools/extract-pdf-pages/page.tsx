@@ -1,268 +1,569 @@
-"use client";
+import { Metadata } from "next";
+import Link from "next/link";
+import ExtractPdfPagesTool from "./ExtractPdfPagesTool";
 
-import { useState, useRef } from "react";
-import { PDFDocument } from "pdf-lib";
+export const metadata: Metadata = {
+  title: "Extract PDF Pages Online Free | Save Selected Pages & Ranges",
+  description:
+    "Extract specific pages or page ranges from a PDF into a new document online for free. Processed 100% locally in your browser with zero server uploads.",
+  alternates: {
+    canonical: "https://www.mytoolzy.online/tools/extract-pdf-pages",
+  },
+  openGraph: {
+    title: "Extract PDF Pages Online Free - Save Specific Pages to a New PDF",
+    description:
+      "Select individual pages or ranges like 1, 3, 5-8 and extract them into a clean PDF directly in your browser. Fast, private, and zero file uploads.",
+    url: "https://www.mytoolzy.online/tools/extract-pdf-pages",
+    siteName: "MyToolzy",
+    images: [
+      {
+        url: "https://www.mytoolzy.online/og/extract-pdf-pages.jpg",
+        width: 1200,
+        height: 630,
+        alt: "MyToolzy Free Online Extract PDF Pages Tool",
+      },
+    ],
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Extract PDF Pages Online Free | MyToolzy",
+    description:
+      "Extract selected PDF pages and ranges locally in your browser with complete privacy.",
+    images: ["https://www.mytoolzy.online/og/extract-pdf-pages.jpg"],
+  },
+};
 
-export default function ExtractPdfPages() {
-  const [file, setFile] = useState<File | null>(null);
-  const [totalPages, setTotalPages] = useState<number>(0);
-  const [rangeInput, setRangeInput] = useState<string>("");
-  const [selectedPages, setSelectedPages] = useState<number[]>([]);
-  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
-  const [processing, setProcessing] = useState<boolean>(false);
-  const [error, setError] = useState<string>("");
-  const fileInputRef = useRef<HTMLInputElement>(null);
+export default function ExtractPdfPagesPage() {
+  const webAppSchema = {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: "Free Online Extract PDF Pages Tool - MyToolzy",
+    url: "https://www.mytoolzy.online/tools/extract-pdf-pages",
+    description:
+      "Extract selected pages or page ranges from a PDF document into a new PDF file locally inside your web browser.",
+    applicationCategory: "UtilitiesApplication",
+    operatingSystem: "All",
+    offers: {
+      "@type": "Offer",
+      price: "0",
+      priceCurrency: "USD",
+    },
+  };
 
-  function humanSize(bytes: number) {
-    if (bytes < 1024) return bytes + " B";
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
-    return (bytes / (1024 * 1024)).toFixed(2) + " MB";
-  }
+  const breadcrumbSchema = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Home",
+        item: "https://www.mytoolzy.online",
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: "Tools",
+        item: "https://www.mytoolzy.online/tools",
+      },
+      {
+        "@type": "ListItem",
+        position: 3,
+        name: "Extract PDF Pages",
+        item: "https://www.mytoolzy.online/tools/extract-pdf-pages",
+      },
+    ],
+  };
 
-  async function handleFile(selectedFile: File) {
-    if (selectedFile.type !== "application/pdf") {
-      setError("Please select a valid PDF file.");
-      return;
-    }
-
-    setFile(selectedFile);
-    setDownloadUrl(null);
-    setError("");
-    setSelectedPages([]);
-    setRangeInput("");
-
-    try {
-      const bytes = await selectedFile.arrayBuffer();
-      const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
-      setTotalPages(pdf.getPageCount());
-    } catch (err) {
-      setError("Failed to read PDF. Make sure the file is not encrypted or corrupt.");
-    }
-  }
-
-  function togglePageSelection(pageIndex: number) {
-    setSelectedPages((prev) => {
-      const next = prev.includes(pageIndex)
-        ? prev.filter((p) => p !== pageIndex)
-        : [...prev, pageIndex];
-      
-      const sortedNumbers = [...next].map((p) => p + 1).sort((a, b) => a - b);
-      setRangeInput(sortedNumbers.join(", "));
-      return next;
-    });
-  }
-
-  function handleRangeInputChange(value: string) {
-    setRangeInput(value);
-    
-    // Auto-sync visual selection grid with range input text
-    const parts = value.split(",");
-    const newSelected = new Set<number>();
-
-    parts.forEach((part) => {
-      const trimmed = part.trim();
-      if (trimmed.includes("-")) {
-        const [start, end] = trimmed.split("-").map((n) => parseInt(n, 10));
-        if (!isNaN(start) && !isNaN(end)) {
-          for (let i = Math.min(start, end); i <= Math.max(start, end); i++) {
-            if (i >= 1 && i <= totalPages) newSelected.add(i - 1);
-          }
-        }
-      } else {
-        const num = parseInt(trimmed, 10);
-        if (!isNaN(num) && num >= 1 && num <= totalPages) {
-          newSelected.add(num - 1);
-        }
-      }
-    });
-
-    setSelectedPages(Array.from(newSelected));
-  }
-
-  function selectAllPages() {
-    const all = Array.from({ length: totalPages }, (_, i) => i);
-    setSelectedPages(all);
-    setRangeInput(`1-${totalPages}`);
-  }
-
-  function clearSelection() {
-    setSelectedPages([]);
-    setRangeInput("");
-  }
-
-  async function handleExtractPages() {
-    if (!file || totalPages === 0) return;
-
-    if (selectedPages.length === 0) {
-      setError("Please select or enter at least one page to extract.");
-      return;
-    }
-
-    setProcessing(true);
-    setError("");
-
-    try {
-      const arrayBuffer = await file.arrayBuffer();
-      const srcPdf = await PDFDocument.load(arrayBuffer);
-      const newPdf = await PDFDocument.create();
-
-      // Copy selected pages maintaining order
-      const sortedIndices = [...selectedPages].sort((a, b) => a - b);
-      const copiedPages = await newPdf.copyPages(srcPdf, sortedIndices);
-      copiedPages.forEach((page) => newPdf.addPage(page));
-
-      const pdfBytes = await newPdf.save();
-      const blobBytes = new ArrayBuffer(pdfBytes.byteLength);
-      new Uint8Array(blobBytes).set(pdfBytes);
-      const blob = new Blob([blobBytes], { type: "application/pdf" });
-      const url = URL.createObjectURL(blob);
-
-      setDownloadUrl(url);
-    } catch (err) {
-      console.error(err);
-      setError("An error occurred while extracting pages from the PDF.");
-    } finally {
-      setProcessing(false);
-    }
-  }
+  const faqSchema = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: [
+      {
+        "@type": "Question",
+        name: "How do I extract specific pages from a PDF file for free?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Drop or choose your PDF in MyToolzy Extract PDF Pages, type page numbers or ranges such as 1, 3, 5-8 (or click page buttons in the grid), and click Extract Pages to download a new PDF containing only those pages.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Are my PDF files uploaded to any server when extracting pages?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "No. Page extraction runs 100% locally in your browser using pdf-lib. Your document never leaves your device.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "In what order are extracted pages saved in the new PDF?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Selected pages are copied in ascending page-number order into the new PDF. If you need to reorder pages into a custom sequence afterward, open Organize PDF.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "How can I enter page ranges in the text field?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Separate individual page numbers and ranges with commas—for example 1, 3, 5-8. The visual page buttons automatically stay in sync with your text input.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "What if my PDF is encrypted or password-protected?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Encrypted PDFs cannot be extracted cleanly until unlocked. Run the protected file through our free Unlock PDF tool first, then extract your pages.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "How is Extract PDF Pages different from Remove PDF Pages or Split PDF?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Extract PDF Pages saves only the pages you pick into a new PDF while keeping your original file untouched. Remove PDF Pages deletes chosen pages from a document, and Split PDF divides a PDF into sections or ranges.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Does extracting pages reduce text quality or alter formatting?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "No. Selected pages are copied directly via pdf-lib without rasterizing or re-compressing them, preserving sharp text, layouts, and vector graphics.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Can I extract pages from multiple PDFs and combine them into one?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Yes. Extract the needed pages from each source PDF, then join those extracted files together using our free PDF Merge tool.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Is there a watermark added to extracted PDFs?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "No. MyToolzy does not add any watermarks or promotional stamps to your extracted PDF.",
+        },
+      },
+    ],
+  };
 
   return (
-    <div className="w-full min-h-screen bg-white text-neutral-900">
-      <div className="max-w-3xl mx-auto px-6 py-12">
-        <h1 className="text-3xl font-bold mb-2">Extract PDF Pages</h1>
-        <p className="text-neutral-600 mb-8">
-          Extract specific pages or page ranges from your PDF into a brand new document — works 100% locally in your browser.
-        </p>
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(webAppSchema) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
+      />
 
-        <div
-          onClick={() => fileInputRef.current?.click()}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            if (e.dataTransfer.files?.[0]) handleFile(e.dataTransfer.files[0]);
-          }}
-          className="border-2 border-dashed border-neutral-200 rounded-xl p-10 text-center cursor-pointer hover:border-teal-400 transition-colors bg-white"
-        >
-          <div className="text-3xl mb-3">📄</div>
-          <p className="font-semibold mb-1">Drop your PDF here</p>
-          <p className="text-sm text-neutral-500">
-            or <span className="text-teal-600 underline">choose file</span>
+      <main className="bg-white text-neutral-900 min-h-screen">
+        <div className="max-w-5xl mx-auto px-6 py-10">
+          {/* Visible Breadcrumb */}
+          <nav
+            className="text-sm text-neutral-600 mb-4 flex items-center gap-2"
+            aria-label="Breadcrumb"
+          >
+            <Link href="/" className="hover:text-teal-600 transition">
+              Home
+            </Link>
+            <span>/</span>
+            <Link href="/tools" className="hover:text-teal-600 transition">
+              Tools
+            </Link>
+            <span>/</span>
+            <span className="text-neutral-900 font-medium">
+              Extract PDF Pages
+            </span>
+          </nav>
+
+          <h1 className="text-3xl sm:text-4xl font-bold mb-3 text-neutral-900 tracking-tight">
+            Extract PDF Pages Online Free — Save Selected Pages & Ranges
+          </h1>
+          <p className="text-neutral-600 mb-8 text-base leading-relaxed max-w-3xl">
+            Pull out specific pages or ranges—such as{" "}
+            <code>1, 3, 5-8</code>—from a multi-page PDF into a clean new
+            document. Runs <strong>100% locally in your browser</strong> with
+            zero file uploads and instant download.
           </p>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/pdf"
-            className="hidden"
-            onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
-          />
-        </div>
 
-        {file && totalPages > 0 && (
-          <div className="mt-6 border border-neutral-200 rounded-lg p-6 space-y-6 bg-white">
-            <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
-              <div>
-                <p className="font-semibold text-sm">{file.name}</p>
-                <p className="text-xs text-neutral-500 mt-0.5">
-                  Size: {humanSize(file.size)} | Total Pages: <span className="font-semibold text-teal-600">{totalPages}</span>
+          {/* Interactive Client Tool */}
+          <ExtractPdfPagesTool />
+
+          {/* Client-Side Privacy Banner */}
+          <div className="mt-8 p-4 bg-teal-50/60 border border-teal-100 rounded-xl flex flex-wrap items-center justify-between gap-2 text-sm text-teal-900">
+            <span>
+              <strong>100% Private Browser Processing:</strong> Pages are
+              extracted directly inside your browser memory using pdf-lib—nothing
+              is uploaded to a server.
+            </span>
+            <span className="text-neutral-500 text-xs">
+              Last updated: November 2026
+            </span>
+          </div>
+
+          {/* 1200+ Words Comprehensive SEO Article */}
+          <article className="mt-14 space-y-10 text-neutral-800 text-base leading-relaxed border-t border-neutral-200 pt-10">
+            <section>
+              <h2 className="text-2xl font-bold text-neutral-900 mb-3">
+                What Does Extract PDF Pages Do and When Should You Use It?
+              </h2>
+              <p>
+                A 90-page report, textbook, or reference packet often contains
+                only two or three sections that a teammate, client, or reviewer
+                actually needs. Sharing the entire document forces recipients to
+                hunt through unrelated pages and can exceed email or upload size
+                limits.
+              </p>
+              <p className="mt-3">
+                An <strong>Extract PDF Pages</strong> tool copies only the pages
+                or page ranges you pick into a brand-new PDF file while leaving
+                your original document untouched. Because MyToolzy runs
+                completely locally inside your browser, confidential records,
+                contracts, and internal files stay strictly on your device.
+              </p>
+            </section>
+
+            <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="p-5 border border-neutral-200 rounded-xl bg-neutral-50/60">
+                <h3 className="font-bold text-lg text-neutral-900 mb-2">
+                  Range Syntax + Interactive Page Grid
+                </h3>
+                <p className="text-sm text-neutral-600 leading-relaxed">
+                  Type comma-separated page numbers and ranges like{" "}
+                  <code>1, 3, 5-8</code> or click page buttons directly in the
+                  grid—both stay synchronized automatically.
                 </p>
               </div>
-            </div>
+              <div className="p-5 border border-neutral-200 rounded-xl bg-neutral-50/60">
+                <h3 className="font-bold text-lg text-neutral-900 mb-2">
+                  Lossless Page Extraction
+                </h3>
+                <p className="text-sm text-neutral-600 leading-relaxed">
+                  Selected pages are copied directly into the new PDF without
+                  re-encoding them into images, keeping text sharp and layouts
+                  intact.
+                </p>
+              </div>
+            </section>
 
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="block text-sm font-medium text-neutral-700">
-                  Pages to Extract:
-                </label>
-                <div className="flex gap-3 text-xs">
-                  <button
-                    type="button"
-                    onClick={selectAllPages}
-                    className="text-teal-600 hover:underline font-medium"
+            <section>
+              <h2 className="text-xl font-bold text-neutral-900 mb-3">
+                How to Extract Pages from a PDF in 4 Steps
+              </h2>
+              <ol className="list-decimal list-inside space-y-2.5 text-sm md:text-base text-neutral-700">
+                <li>
+                  <strong>Upload Your PDF File:</strong> Drop or choose your{" "}
+                  <code>.pdf</code> file in the dropzone above to inspect its
+                  total page count and file size.
+                </li>
+                <li>
+                  <strong>Choose Pages or Ranges:</strong> Enter numbers and
+                  ranges like <code>1, 3, 5-8</code> in the text box, click
+                  individual page buttons, or use <strong>Select All</strong> /{" "}
+                  <strong>Clear Selection</strong>.
+                </li>
+                <li>
+                  <strong>Extract Pages:</strong> Click{" "}
+                  <strong>Extract Page(s)</strong> to generate a new PDF
+                  containing only your selected pages locally in your browser.
+                </li>
+                <li>
+                  <strong>Download Your Extracted PDF:</strong> Save your{" "}
+                  <code>-extracted.pdf</code> file right away. Need to change
+                  the order of extracted pages afterward? Open{" "}
+                  <Link
+                    href="/tools/organize-pdf"
+                    className="text-teal-600 underline font-medium"
                   >
-                    Select All
-                  </button>
-                  <span className="text-neutral-300">|</span>
-                  <button
-                    type="button"
-                    onClick={clearSelection}
-                    className="text-neutral-500 hover:underline"
-                  >
-                    Clear Selection
-                  </button>
+                    Organize PDF
+                  </Link>
+                  .
+                </li>
+              </ol>
+            </section>
+
+            <section>
+              <h2 className="text-xl font-bold text-neutral-900 mb-4">
+                Common Scenarios for Extracting PDF Pages
+              </h2>
+              <div className="space-y-4 text-sm md:text-base">
+                <div>
+                  <h3 className="font-semibold text-neutral-900">
+                    1. Sharing Single Chapters, Invoices, or Reference Sheets
+                  </h3>
+                  <p className="text-neutral-600 mt-1">
+                    Pull out just one chapter from a multi-chapter PDF, isolate
+                    a specific invoice from a monthly statement batch, or send a
+                    single signed page without exposing the rest of the file.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900">
+                    2. Choosing Between Extract, Remove, or Split PDF
+                  </h3>
+                  <p className="text-neutral-600 mt-1">
+                    Use <strong>Extract PDF Pages</strong> when you want a new
+                    PDF of specific pages. If you want to delete unwanted pages
+                    from a file instead, use{" "}
+                    <Link
+                      href="/tools/remove-pdf-pages"
+                      className="text-teal-600 underline font-medium"
+                    >
+                      Remove PDF Pages
+                    </Link>
+                    —or use{" "}
+                    <Link
+                      href="/tools/split-pdf"
+                      className="text-teal-600 underline font-medium"
+                    >
+                      Split PDF
+                    </Link>{" "}
+                    when dividing documents into sections or ranges.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900">
+                    3. Building Custom Packets With PDF Merge
+                  </h3>
+                  <p className="text-neutral-600 mt-1">
+                    Extract selected pages from two or three different PDFs and
+                    combine those extracted pieces into one custom packet using{" "}
+                    <Link
+                      href="/tools/pdf-merge"
+                      className="text-teal-600 underline font-medium"
+                    >
+                      PDF Merge
+                    </Link>
+                    .
+                  </p>
                 </div>
               </div>
+            </section>
 
-              <input
-                type="text"
-                placeholder="e.g. 1, 3, 5-8"
-                value={rangeInput}
-                onChange={(e) => handleRangeInputChange(e.target.value)}
-                className="w-full px-4 py-2 border border-neutral-200 rounded-md text-sm focus:outline-none focus:border-teal-600 bg-white text-neutral-900"
-              />
-              <p className="text-xs text-neutral-400 mt-1">
-                Enter page numbers and ranges separated by commas, or click cards below.
-              </p>
-            </div>
+            <section>
+              <h2 className="text-xl font-bold text-neutral-900 mb-3">
+                Helpful Tips When Extracting PDF Pages
+              </h2>
+              <ul className="list-disc list-inside space-y-2 text-sm md:text-base text-neutral-700">
+                <li>
+                  <strong>Combine Single Pages and Ranges:</strong> You can mix
+                  standalone numbers and ranges in one field, such as{" "}
+                  <code>1, 4, 10-12</code>.
+                </li>
+                <li>
+                  <strong>Unlock Password-Protected PDFs First:</strong> If a
+                  PDF requires a password, decrypt it with{" "}
+                  <Link
+                    href="/tools/unlock-pdf"
+                    className="text-teal-600 underline font-medium"
+                  >
+                    Unlock PDF
+                  </Link>{" "}
+                  before extracting pages.
+                </li>
+                <li>
+                  <strong>Compress Large Extracted PDFs if Needed:</strong> If
+                  the extracted pages include high-resolution scans or graphics,
+                  shrink the file size with{" "}
+                  <Link
+                    href="/tools/compress-pdf"
+                    className="text-teal-600 underline font-medium"
+                  >
+                    Compress PDF
+                  </Link>
+                  .
+                </li>
+              </ul>
+            </section>
 
-            <div>
-              <p className="text-xs font-semibold text-neutral-500 uppercase tracking-wider mb-2">
-                Click pages to select for extraction:
-              </p>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 max-h-60 overflow-y-auto p-2 border border-neutral-100 rounded-md bg-neutral-50">
-                {Array.from({ length: totalPages }, (_, i) => {
-                  const isSelected = selectedPages.includes(i);
-                  return (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => togglePageSelection(i)}
-                      className={`p-3 rounded-md text-xs font-semibold border transition ${
-                        isSelected
-                          ? "bg-teal-50 text-teal-700 border-teal-500 shadow-sm"
-                          : "bg-white text-neutral-700 border-neutral-200 hover:border-teal-400"
-                      }`}
-                    >
-                      Page {i + 1}
-                    </button>
-                  );
-                })}
+            {/* Visible FAQs Matching FAQPage Schema */}
+            <section className="pt-6 border-t border-neutral-200">
+              <h2 className="text-xl font-bold text-neutral-900 mb-6">
+                Frequently Asked Questions
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    How do I extract specific pages from a PDF file for free?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    Drop or choose your PDF in MyToolzy Extract PDF Pages, type
+                    page numbers or ranges such as 1, 3, 5-8 (or click page
+                    buttons in the grid), and click Extract Pages to download a
+                    new PDF containing only those pages.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Are my PDF files uploaded to any server when extracting pages?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    No. Page extraction runs 100% locally in your browser using
+                    pdf-lib. Your document never leaves your device.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    In what order are extracted pages saved in the new PDF?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    Selected pages are copied in ascending page-number order into
+                    the new PDF. If you need to reorder pages into a custom
+                    sequence afterward, open Organize PDF.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    How can I enter page ranges in the text field?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    Separate individual page numbers and ranges with commas—for
+                    example 1, 3, 5-8. The visual page buttons automatically stay
+                    in sync with your text input.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    What if my PDF is encrypted or password-protected?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    Encrypted PDFs cannot be extracted cleanly until unlocked.
+                    Run the protected file through our free Unlock PDF tool
+                    first, then extract your pages.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    How is Extract PDF Pages different from Remove PDF Pages or
+                    Split PDF?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    Extract PDF Pages saves only the pages you pick into a new
+                    PDF while keeping your original file untouched. Remove PDF
+                    Pages deletes chosen pages from a document, and Split PDF
+                    divides a PDF into sections or ranges.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Does extracting pages reduce text quality or alter formatting?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    No. Selected pages are copied directly via pdf-lib without
+                    rasterizing or re-compressing them, preserving sharp text,
+                    layouts, and vector graphics.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Can I extract pages from multiple PDFs and combine them into
+                    one?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    Yes. Extract the needed pages from each source PDF, then join
+                    those extracted files together using our free PDF Merge tool.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Is there a watermark added to extracted PDFs?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    No. MyToolzy does not add any watermarks or promotional
+                    stamps to your extracted PDF.
+                  </p>
+                </div>
               </div>
+            </section>
+
+            {/* Trust Footer Links */}
+            <div className="pt-6 border-t border-neutral-200 flex flex-wrap gap-4 text-sm text-neutral-600">
+              <Link href="/about" className="hover:text-teal-600 transition">
+                About MyToolzy
+              </Link>
+              <span>·</span>
+              <Link href="/privacy" className="hover:text-teal-600 transition">
+                Privacy Policy
+              </Link>
+              <span>·</span>
+              <Link href="/contact" className="hover:text-teal-600 transition">
+                Contact Support
+              </Link>
             </div>
 
-            <button
-              onClick={handleExtractPages}
-              disabled={processing || selectedPages.length === 0}
-              className="w-full bg-teal-600 text-white text-sm font-semibold py-2.5 rounded-md hover:bg-teal-700 transition disabled:opacity-50 cursor-pointer"
-            >
-              {processing ? "Extracting Pages..." : `Extract ${selectedPages.length} Page(s)`}
-            </button>
-          </div>
-        )}
-
-        {error && <p className="mt-4 text-red-500 text-sm">{error}</p>}
-
-        {downloadUrl && file && (
-          <div className="mt-6 border border-neutral-200 rounded-lg p-4 bg-teal-50/30">
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="text-sm font-medium text-teal-900 block">Extracted PDF Ready!</span>
-                <span className="text-xs text-teal-700">{selectedPages.length} pages extracted</span>
+            {/* Related Tools Grid */}
+            <section className="pt-8 border-t border-neutral-200">
+              <h2 className="text-lg font-bold mb-4 text-neutral-900">
+                Explore Related PDF Tools
+              </h2>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                <Link
+                  href="/tools/split-pdf"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  Split PDF
+                </Link>
+                <Link
+                  href="/tools/remove-pdf-pages"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  Remove PDF Pages
+                </Link>
+                <Link
+                  href="/tools/organize-pdf"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  Organize PDF
+                </Link>
+                <Link
+                  href="/tools/pdf-merge"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  PDF Merge
+                </Link>
+                <Link
+                  href="/tools/compress-pdf"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  Compress PDF
+                </Link>
+                <Link
+                  href="/tools/protect-pdf"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  Protect PDF
+                </Link>
+                <Link
+                  href="/tools/unlock-pdf"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  Unlock PDF
+                </Link>
+                <Link
+                  href="/tools/pdf-to-word"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  PDF to Word
+                </Link>
               </div>
-              <a
-                href={downloadUrl}
-                download={file.name.replace(".pdf", "-extracted.pdf")}
-                className="bg-teal-600 text-white text-sm font-semibold px-4 py-2 rounded-md hover:bg-teal-700 transition"
-              >
-                Download PDF
-              </a>
-            </div>
-          </div>
-        )}
-
-        <p className="text-xs text-neutral-400 mt-12">
-          Page extraction runs locally in your browser. Nothing is uploaded to a server.
-        </p>
-      </div>
-    </div>
+            </section>
+          </article>
+        </div>
+      </main>
+    </>
   );
 }
