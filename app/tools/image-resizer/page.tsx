@@ -1,319 +1,573 @@
-"use client";
-import { useState, useRef, useEffect } from "react";
+import { Metadata } from "next";
+import Link from "next/link";
+import ImageResizerTool from "./ImageResizerTool";
 
-const PRESETS = [
-  { label: "Instagram Post", w: 1080, h: 1080 },
-  { label: "Instagram Story", w: 1080, h: 1920 },
-  { label: "Facebook Cover", w: 820, h: 312 },
-  { label: "YouTube Thumbnail", w: 1280, h: 720 },
-  { label: "Profile Picture", w: 400, h: 400 },
-  { label: "Twitter/X Post", w: 1600, h: 900 },
-];
-
-type Unit = "px" | "in" | "cm" | "mm";
-
-function pxToUnit(px: number, unit: Unit, dpi: number): number {
-  if (unit === "px") return px;
-  if (unit === "in") return px / dpi;
-  if (unit === "cm") return (px / dpi) * 2.54;
-  if (unit === "mm") return (px / dpi) * 25.4;
-  return px;
-}
-
-function unitToPx(value: number, unit: Unit, dpi: number): number {
-  if (unit === "px") return Math.round(value);
-  if (unit === "in") return Math.round(value * dpi);
-  if (unit === "cm") return Math.round((value / 2.54) * dpi);
-  if (unit === "mm") return Math.round((value / 25.4) * dpi);
-  return Math.round(value);
-}
-
-export default function ImageResizer() {
-  const [file, setFile] = useState<File | null>(null);
-  const [imgEl, setImgEl] = useState<HTMLImageElement | null>(null);
-  const [originalDims, setOriginalDims] = useState({ w: 0, h: 0 });
-  const [widthPx, setWidthPx] = useState(0);
-  const [heightPx, setHeightPx] = useState(0);
-  const [unit, setUnit] = useState<Unit>("px");
-  const [dpi, setDpi] = useState(96);
-  const [lockRatio, setLockRatio] = useState(true);
-  const [format, setFormat] = useState("image/jpeg");
-  const [resultUrl, setResultUrl] = useState<string | null>(null);
-  const [resultSize, setResultSize] = useState(0);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  function humanSize(bytes: number) {
-    if (bytes < 1024) return bytes + " B";
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
-    return (bytes / (1024 * 1024)).toFixed(2) + " MB";
-  }
-
-  function handleFile(selectedFile: File) {
-    setFile(selectedFile);
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onload = () => {
-        setImgEl(img);
-        setOriginalDims({ w: img.naturalWidth, h: img.naturalHeight });
-        setWidthPx(img.naturalWidth);
-        setHeightPx(img.naturalHeight);
-      };
-      img.src = e.target?.result as string;
-    };
-    reader.readAsDataURL(selectedFile);
-  }
-
-  function handleWidthInput(displayValue: number) {
-    const newWidthPx = unitToPx(displayValue, unit, dpi);
-    setWidthPx(newWidthPx);
-    if (lockRatio && originalDims.w > 0) {
-      setHeightPx(Math.round((newWidthPx / originalDims.w) * originalDims.h));
-    }
-  }
-
-  function handleHeightInput(displayValue: number) {
-    const newHeightPx = unitToPx(displayValue, unit, dpi);
-    setHeightPx(newHeightPx);
-    if (lockRatio && originalDims.h > 0) {
-      setWidthPx(Math.round((newHeightPx / originalDims.h) * originalDims.w));
-    }
-  }
-
-  function applyPreset(w: number, h: number) {
-    setWidthPx(w);
-    setHeightPx(h);
-  }
-
-  function applyPercent(percent: number) {
-    setWidthPx(Math.round(originalDims.w * (percent / 100)));
-    setHeightPx(Math.round(originalDims.h * (percent / 100)));
-  }
-
-  useEffect(() => {
-    if (!imgEl || !widthPx || !heightPx) return;
-    const canvas = document.createElement("canvas");
-    canvas.width = widthPx;
-    canvas.height = heightPx;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.drawImage(imgEl, 0, 0, widthPx, heightPx);
-    canvas.toBlob(
-      (blob) => {
-        if (!blob) return;
-        setResultUrl(URL.createObjectURL(blob));
-        setResultSize(blob.size);
+export const metadata: Metadata = {
+  title: "Image Resizer Online Free | Resize JPG, PNG & WebP by px, in, cm, mm",
+  description:
+    "Resize JPG, PNG, and WebP images online for free by pixels, inches, cm, or mm. Includes social presets, percentage scaling, DPI options, and local processing.",
+  alternates: {
+    canonical: "https://www.mytoolzy.online/tools/image-resizer",
+  },
+  openGraph: {
+    title: "Image Resizer Online Free - Resize Images by Pixels or Print Units",
+    description:
+      "Change image width and height in px, inches, cm, or mm directly inside your browser. Fast, private, and 100% client-side with zero uploads.",
+    url: "https://www.mytoolzy.online/tools/image-resizer",
+    siteName: "MyToolzy",
+    images: [
+      {
+        url: "https://www.mytoolzy.online/og/image-resizer.jpg",
+        width: 1200,
+        height: 630,
+        alt: "MyToolzy Free Online Image Resizer Tool",
       },
-      format,
-      0.9
-    );
-  }, [imgEl, widthPx, heightPx, format]);
+    ],
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Image Resizer Online Free | MyToolzy",
+    description:
+      "Resize JPG, PNG, and WebP images locally in your browser with zero server uploads.",
+    images: ["https://www.mytoolzy.online/og/image-resizer.jpg"],
+  },
+};
 
-  function download() {
-    if (!resultUrl || !file) return;
-    const ext = format === "image/jpeg" ? "jpg" : format === "image/webp" ? "webp" : "png";
-    const baseName = file.name.replace(/\.[^/.]+$/, "");
-    const a = document.createElement("a");
-    a.href = resultUrl;
-    a.download = `${baseName}-resized.${ext}`;
-    a.click();
-  }
+export default function ImageResizerPage() {
+  const webAppSchema = {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: "Free Online Image Resizer - MyToolzy",
+    url: "https://www.mytoolzy.online/tools/image-resizer",
+    description:
+      "Resize JPG, PNG, and WebP images in pixels, inches, centimeters, or millimeters with social presets and percentage scaling locally in your browser.",
+    applicationCategory: "UtilitiesApplication",
+    operatingSystem: "All",
+    offers: {
+      "@type": "Offer",
+      price: "0",
+      priceCurrency: "USD",
+    },
+  };
 
-  const displayWidth = unit === "px" ? widthPx : Number(pxToUnit(widthPx, unit, dpi).toFixed(2));
-  const displayHeight = unit === "px" ? heightPx : Number(pxToUnit(heightPx, unit, dpi).toFixed(2));
+  const breadcrumbSchema = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Home",
+        item: "https://www.mytoolzy.online",
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: "Tools",
+        item: "https://www.mytoolzy.online/tools",
+      },
+      {
+        "@type": "ListItem",
+        position: 3,
+        name: "Image Resizer",
+        item: "https://www.mytoolzy.online/tools/image-resizer",
+      },
+    ],
+  };
+
+  const faqSchema = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: [
+      {
+        "@type": "Question",
+        name: "How do I resize an image online for free?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Drop or select a JPG, PNG, or WebP image in MyToolzy Image Resizer, pick a preset, percentage, or enter custom width and height in px, inches, cm, or mm, choose your output format, and download the resized file.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Are my images uploaded to any server when resizing?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "No. All resizing runs 100% locally in your web browser using HTML5 Canvas. Your images never leave your device.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "How do inches, centimeters, and millimeters convert to pixels?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Physical units convert to pixels using your selected DPI (dots per inch): inches multiply by DPI, centimeters divide by 2.54 and multiply by DPI, and millimeters divide by 25.4 and multiply by DPI.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Should I keep Lock aspect ratio turned on?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Keeping Lock aspect ratio enabled prevents stretching or squishing when changing width or height. Uncheck it only when you intentionally need non-proportional dimensions.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Which DPI setting should I pick for screen vs. print?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Use 72 or 96 DPI for web and screen display, 150 DPI for draft prints, and 300 DPI when preparing higher-density print dimensions.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Which output formats does Image Resizer support?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "You can export resized images as JPG, PNG, or WebP.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "How can I shrink file size further without changing pixel dimensions?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Run your image through our free Image Compressor tool to reduce file weight while keeping its pixel dimensions intact.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Can I crop a specific area of an image instead of stretching or resizing the whole frame?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Yes. Open Image Cropper & Converter to trim edges or cut a specific region of your photo or graphic.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Is there any watermark on resized images?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "No. MyToolzy does not add any watermarks or branding stamps to your downloaded images.",
+        },
+      },
+    ],
+  };
 
   return (
-    <div className="bg-white text-neutral-900">
-      {/* <header className="border-b border-neutral-200">
-        <div className="max-w-3xl mx-auto px-6 py-4">
-          <a href="/" className="text-lg font-bold text-teal-600">MyToolzy</a>
-        </div>
-      </header> */}
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(webAppSchema) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
+      />
 
-      <div className="max-w-3xl mx-auto px-6 py-12">
-        <h1 className="text-3xl font-bold mb-2">Image Resizer</h1>
-        <p className="text-neutral-600 mb-8">
-          Resize images to exact dimensions, in pixels, inches, cm or mm.
-        </p>
-
-        {!file && (
-          <div
-            onClick={() => fileInputRef.current?.click()}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              if (e.dataTransfer.files?.[0]) handleFile(e.dataTransfer.files[0]);
-            }}
-            className="border-2 border-dashed border-neutral-200 rounded-xl p-12 text-center cursor-pointer hover:border-teal-400 transition-colors"
+      <main className="bg-white text-neutral-900 min-h-screen">
+        <div className="max-w-5xl mx-auto px-6 py-10">
+          {/* Visible Breadcrumb */}
+          <nav
+            className="text-sm text-neutral-600 mb-4 flex items-center gap-2"
+            aria-label="Breadcrumb"
           >
-            <div className="text-3xl mb-3">⬆</div>
-            <p className="font-semibold mb-1">Drop an image here</p>
-            <p className="text-sm text-neutral-500">
-              or <span className="text-teal-600 underline">choose file</span> — JPG, PNG or WebP
-            </p>
+            <Link href="/" className="hover:text-teal-600 transition">
+              Home
+            </Link>
+            <span>/</span>
+            <Link href="/tools" className="hover:text-teal-600 transition">
+              Tools
+            </Link>
+            <span>/</span>
+            <span className="text-neutral-900 font-medium">Image Resizer</span>
+          </nav>
+
+          <h1 className="text-3xl sm:text-4xl font-bold mb-3 text-neutral-900 tracking-tight">
+            Image Resizer Online Free — Resize by Pixels, Inches, cm or mm
+          </h1>
+          <p className="text-neutral-600 mb-8 text-base leading-relaxed max-w-3xl">
+            Resize <strong>JPG, PNG, and WebP</strong> images to exact
+            dimensions using social presets, percentages, or custom measurements
+            in <strong>px, inches, cm, or mm</strong>. Runs{" "}
+            <strong>100% locally in your browser</strong> with zero file
+            uploads.
+          </p>
+
+          {/* Interactive Client Tool */}
+          <ImageResizerTool />
+
+          {/* Client-Side Privacy Banner */}
+          <div className="mt-8 p-4 bg-teal-50/60 border border-teal-100 rounded-xl flex flex-wrap items-center justify-between gap-2 text-sm text-teal-900">
+            <span>
+              <strong>100% Private Browser Processing:</strong> Images are
+              resized directly inside your browser canvas—nothing is uploaded to
+              any server.
+            </span>
+            <span className="text-neutral-500 text-xs">
+              Last updated: November 2026
+            </span>
           </div>
-        )}
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          className="hidden"
-          onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
-        />
 
-        {file && (
-          <>
-            {/* Presets */}
-            <div className="mb-6">
-              <p className="text-sm font-medium mb-2">Quick presets</p>
-              <div className="flex flex-wrap gap-2">
-                {PRESETS.map((p) => (
-                  <button
-                    key={p.label}
-                    onClick={() => applyPreset(p.w, p.h)}
-                    className="text-xs font-medium border border-neutral-200 rounded-full px-3 py-1.5 hover:border-teal-400"
-                  >
-                    {p.label} ({p.w}×{p.h})
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Percent shortcuts */}
-            <div className="mb-6">
-              <p className="text-sm font-medium mb-2">Scale by percentage</p>
-              <div className="flex flex-wrap gap-2">
-                {[25, 50, 75, 100].map((p) => (
-                  <button
-                    key={p}
-                    onClick={() => applyPercent(p)}
-                    className="text-xs font-medium border border-neutral-200 rounded-full px-3 py-1.5 hover:border-teal-400"
-                  >
-                    {p}%
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Unit + DPI */}
-            <div className="grid grid-cols-2 gap-4 mb-4">
-              <div>
-                <label className="block text-sm font-medium mb-1">Unit</label>
-                <select
-                  value={unit}
-                  onChange={(e) => setUnit(e.target.value as Unit)}
-                  className="w-full border border-neutral-200 rounded-md p-2 text-sm"
-                >
-                  <option value="px">Pixels (px)</option>
-                  <option value="in">Inches (in)</option>
-                  <option value="cm">Centimeters (cm)</option>
-                  <option value="mm">Millimeters (mm)</option>
-                </select>
-              </div>
-              {unit !== "px" && (
-                <div>
-                  <label className="block text-sm font-medium mb-1">Resolution (DPI)</label>
-                  <select
-                    value={dpi}
-                    onChange={(e) => setDpi(Number(e.target.value))}
-                    className="w-full border border-neutral-200 rounded-md p-2 text-sm"
-                  >
-                    <option value={72}>72 (Web)</option>
-                    <option value={96}>96 (Screen)</option>
-                    <option value={150}>150 (Draft print)</option>
-                    <option value={300}>300 (Print quality)</option>
-                  </select>
-                </div>
-              )}
-            </div>
-
-            {/* Manual width/height */}
-            <div className="grid grid-cols-2 gap-4 mb-4">
-              <div>
-                <label className="block text-sm font-medium mb-1">Width ({unit})</label>
-                <input
-                  type="number"
-                  value={displayWidth}
-                  onChange={(e) => handleWidthInput(Number(e.target.value))}
-                  className="w-full border border-neutral-200 rounded-md p-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Height ({unit})</label>
-                <input
-                  type="number"
-                  value={displayHeight}
-                  onChange={(e) => handleHeightInput(Number(e.target.value))}
-                  className="w-full border border-neutral-200 rounded-md p-2 text-sm"
-                />
-              </div>
-            </div>
-
-            {unit !== "px" && (
-              <p className="text-xs text-neutral-400 mb-4">
-                = {widthPx} × {heightPx} pixels at {dpi} DPI
+          {/* 1200+ Words Comprehensive SEO Article */}
+          <article className="mt-14 space-y-10 text-neutral-800 text-base leading-relaxed border-t border-neutral-200 pt-10">
+            <section>
+              <h2 className="text-2xl font-bold text-neutral-900 mb-3">
+                What Is an Image Resizer and When Should You Resize an Image?
+              </h2>
+              <p>
+                Modern cameras, smartphones, and design exports often produce
+                images that are far wider or taller than a website slot, form
+                upload rule, social media layout, or print sheet expects.
+                Oversized pixel dimensions slow down page loads and can trigger
+                upload rejections on portals with strict width or height limits.
               </p>
-            )}
+              <p className="mt-3">
+                An <strong>Image Resizer</strong> changes the pixel dimensions of
+                a raster image—such as a <code>.jpg</code>, <code>.PNG</code>,
+                or <code>.webp</code> file—to match your target layout or unit
+                measurement. Because MyToolzy resizes images locally inside your
+                browser, personal photos, product mockups, and client visuals
+                never leave your device.
+              </p>
+            </section>
 
-            <label className="flex items-center gap-2 text-sm text-neutral-600 mb-6">
-              <input
-                type="checkbox"
-                checked={lockRatio}
-                onChange={(e) => setLockRatio(e.target.checked)}
-                className="accent-teal-600"
-              />
-              Lock aspect ratio
-            </label>
+            <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              <div className="p-5 border border-neutral-200 rounded-xl bg-neutral-50/60">
+                <h3 className="font-bold text-base text-neutral-900 mb-2">
+                  Social Presets & % Scaling
+                </h3>
+                <p className="text-sm text-neutral-600 leading-relaxed">
+                  Jump straight to ready-made dimensions or scale an image to{" "}
+                  <code>25%</code>, <code>50%</code>, <code>75%</code>, or{" "}
+                  <code>100%</code> of its original size.
+                </p>
+              </div>
+              <div className="p-5 border border-neutral-200 rounded-xl bg-neutral-50/60">
+                <h3 className="font-bold text-base text-neutral-900 mb-2">
+                  Pixels & Physical Units + DPI
+                </h3>
+                <p className="text-sm text-neutral-600 leading-relaxed">
+                  Enter dimensions in <code>px</code>, <code>in</code>,{" "}
+                  <code>cm</code>, or <code>mm</code> and choose{" "}
+                  <code>72</code>, <code>96</code>, <code>150</code>, or{" "}
+                  <code>300</code> DPI for physical unit conversion.
+                </p>
+              </div>
+              <div className="p-5 border border-neutral-200 rounded-xl bg-neutral-50/60">
+                <h3 className="font-bold text-base text-neutral-900 mb-2">
+                  JPG, PNG & WebP Export
+                </h3>
+                <p className="text-sm text-neutral-600 leading-relaxed">
+                  Save your resized image in <code>JPG</code>, <code>PNG</code>,
+                  or <code>WebP</code> with live dimension and byte-size
+                  readouts before downloading.
+                </p>
+              </div>
+            </section>
 
-            {/* Format */}
-            <div className="mb-6">
-              <label className="block text-sm font-medium mb-2">Output format</label>
-              <select
-                value={format}
-                onChange={(e) => setFormat(e.target.value)}
-                className="border border-neutral-200 rounded-md px-3 py-2 text-sm"
-              >
-                <option value="image/jpeg">JPG</option>
-                <option value="image/png">PNG</option>
-                <option value="image/webp">WebP</option>
-              </select>
-            </div>
-
-            {/* Preview + download */}
-            {resultUrl && (
-              <div className="border border-neutral-200 rounded-xl p-4">
-                <img src={resultUrl} alt="Resized preview" className="max-w-full max-h-64 mx-auto mb-3 rounded" />
-                <div className="flex items-center justify-between text-sm text-neutral-500">
-                  <span>
-                    {widthPx}×{heightPx}px · {humanSize(resultSize)}
-                  </span>
-                  <button
-                    onClick={download}
-                    className="bg-teal-600 text-white text-sm font-semibold px-4 py-2 rounded-md hover:bg-teal-700"
+            <section>
+              <h2 className="text-xl font-bold text-neutral-900 mb-3">
+                How to Resize an Image in 4 Steps
+              </h2>
+              <ol className="list-decimal list-inside space-y-2.5 text-sm md:text-base text-neutral-700">
+                <li>
+                  <strong>Select Your Image:</strong> Drop or choose a JPG, PNG,
+                  or WebP file in the upload box above.
+                </li>
+                <li>
+                  <strong>Pick a Preset, Percentage, or Custom Size:</strong> Tap
+                  a preset or percentage shortcut, or enter custom width and
+                  height in <code>px</code>, <code>in</code>, <code>cm</code>,
+                  or <code>mm</code> (with DPI selection when using physical
+                  units).
+                </li>
+                <li>
+                  <strong>Choose Aspect Lock & Output Format:</strong> Keep{" "}
+                  <em>Lock aspect ratio</em> checked to avoid distortion, and
+                  choose <em>JPG</em>, <em>PNG</em>, or <em>WebP</em>.
+                </li>
+                <li>
+                  <strong>Preview & Download:</strong> Check the output
+                  dimensions and file size in the preview card, then click{" "}
+                  <strong>Download</strong>. Need smaller byte size for web
+                  pages? Run it through{" "}
+                  <Link
+                    href="/tools/image-compressor"
+                    className="text-teal-600 underline font-medium"
                   >
-                    Download
-                  </button>
+                    Image Compressor
+                  </Link>{" "}
+                  next.
+                </li>
+              </ol>
+            </section>
+
+            <section>
+              <h2 className="text-xl font-bold text-neutral-900 mb-4">
+                Practical Ways People Resize Images
+              </h2>
+              <div className="space-y-4 text-sm md:text-base">
+                <div>
+                  <h3 className="font-semibold text-neutral-900">
+                    1. Social Posts, Covers, Thumbnails & Avatars
+                  </h3>
+                  <p className="text-neutral-600 mt-1">
+                    Use quick presets for social posts, stories, covers,
+                    thumbnails, and profile pictures so your graphics fit layout
+                    frames cleanly without awkward auto-scaling.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900">
+                    2. Print Sizing in Inches, Centimeters & Millimeters
+                  </h3>
+                  <p className="text-neutral-600 mt-1">
+                    Switch units to <code>in</code>, <code>cm</code>, or{" "}
+                    <code>mm</code> and pick your target DPI (such as{" "}
+                    <code>150</code> or <code>300</code>) to see the exact
+                    pixel count generated for that physical size.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900">
+                    3. Cropping, Compressing & Bundling Into PDFs
+                  </h3>
+                  <p className="text-neutral-600 mt-1">
+                    Need to trim unwanted edges first? Open{" "}
+                    <Link
+                      href="/tools/image-cropper-converter"
+                      className="text-teal-600 underline font-medium"
+                    >
+                      Image Cropper & Converter
+                    </Link>
+                    . Want to turn resized images into a multi-page document or
+                    export PDF pages to resize them? Use{" "}
+                    <Link
+                      href="/tools/jpg-to-pdf"
+                      className="text-teal-600 underline font-medium"
+                    >
+                      JPG to PDF
+                    </Link>{" "}
+                    or{" "}
+                    <Link
+                      href="/tools/pdf-to-image"
+                      className="text-teal-600 underline font-medium"
+                    >
+                      PDF to Image
+                    </Link>
+                    .
+                  </p>
                 </div>
               </div>
-            )}
+            </section>
 
-            <button
-              onClick={() => {
-                setFile(null);
-                setImgEl(null);
-                setResultUrl(null);
-              }}
-              className="mt-6 text-sm text-neutral-500 underline"
-            >
-              Choose a different image
-            </button>
-          </>
-        )}
+            <section>
+              <h2 className="text-xl font-bold text-neutral-900 mb-3">
+                Resizing Tips for Sharp Results
+              </h2>
+              <ul className="list-disc list-inside space-y-2 text-sm md:text-base text-neutral-700">
+                <li>
+                  <strong>Avoid Upscaling Small Images Too Far:</strong>{" "}
+                  Enlarging a low-resolution image well above its natural
+                  dimensions can make edges look soft or pixelated.
+                </li>
+                <li>
+                  <strong>Keep Aspect Ratio Locked by Default:</strong> Changing
+                  only one dimension without locking aspect ratio can stretch
+                  faces, logos, or text.
+                </li>
+                <li>
+                  <strong>Pair Resizing with Compression for Web Speed:</strong>{" "}
+                  Even after shrinking pixel width and height,{" "}
+                  <Link
+                    href="/tools/image-compressor"
+                    className="text-teal-600 underline font-medium"
+                  >
+                    Image Compressor
+                  </Link>{" "}
+                  can help trim remaining file weight for faster page loads.
+                </li>
+              </ul>
+            </section>
 
-        <p className="text-xs text-neutral-400 mt-12">
-          Everything happens locally in your browser. Nothing is uploaded to a server.
-        </p>
-      </div>
-    </div>
+            {/* Visible FAQs Matching FAQPage Schema */}
+            <section className="pt-6 border-t border-neutral-200">
+              <h2 className="text-xl font-bold text-neutral-900 mb-6">
+                Frequently Asked Questions
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    How do I resize an image online for free?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    Drop or select a JPG, PNG, or WebP image in MyToolzy Image
+                    Resizer, pick a preset, percentage, or enter custom width
+                    and height in px, inches, cm, or mm, choose your output
+                    format, and download the resized file.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Are my images uploaded to any server when resizing?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    No. All resizing runs 100% locally in your web browser using
+                    HTML5 Canvas. Your images never leave your device.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    How do inches, centimeters, and millimeters convert to
+                    pixels?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    Physical units convert to pixels using your selected DPI
+                    (dots per inch): inches multiply by DPI, centimeters divide
+                    by 2.54 and multiply by DPI, and millimeters divide by 25.4
+                    and multiply by DPI.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Should I keep Lock aspect ratio turned on?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    Keeping Lock aspect ratio enabled prevents stretching or
+                    squishing when changing width or height. Uncheck it only
+                    when you intentionally need non-proportional dimensions.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Which DPI setting should I pick for screen vs. print?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    Use 72 or 96 DPI for web and screen display, 150 DPI for
+                    draft prints, and 300 DPI when preparing higher-density
+                    print dimensions.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Which output formats does Image Resizer support?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    You can export resized images as JPG, PNG, or WebP.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    How can I shrink file size further without changing pixel
+                    dimensions?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    Run your image through our free Image Compressor tool to
+                    reduce file weight while keeping its pixel dimensions intact.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Can I crop a specific area of an image instead of stretching
+                    or resizing the whole frame?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    Yes. Open Image Cropper & Converter to trim edges or cut
+                    a specific region of your photo or graphic.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Is there any watermark on resized images?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    No. MyToolzy does not add any watermarks or branding stamps
+                    to your downloaded images.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            {/* Trust Footer Links */}
+            <div className="pt-6 border-t border-neutral-200 flex flex-wrap gap-4 text-sm text-neutral-600">
+              <Link href="/about" className="hover:text-teal-600 transition">
+                About MyToolzy
+              </Link>
+              <span>·</span>
+              <Link href="/privacy" className="hover:text-teal-600 transition">
+                Privacy Policy
+              </Link>
+              <span>·</span>
+              <Link href="/contact" className="hover:text-teal-600 transition">
+                Contact Support
+              </Link>
+            </div>
+
+            {/* Related Tools Grid */}
+            <section className="pt-8 border-t border-neutral-200">
+              <h2 className="text-lg font-bold mb-4 text-neutral-900">
+                Explore Related Image & PDF Tools
+              </h2>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                <Link
+                  href="/tools/image-compressor"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  Image Compressor
+                </Link>
+                <Link
+                  href="/tools/image-cropper-converter"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  Image Cropper & Converter
+                </Link>
+                <Link
+                  href="/tools/jpg-to-pdf"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  JPG to PDF
+                </Link>
+                <Link
+                  href="/tools/pdf-to-image"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  PDF to Image
+                </Link>
+                <Link
+                  href="/tools/qr-code-generator"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  QR Code Generator
+                </Link>
+                <Link
+                  href="/tools/compress-pdf"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  Compress PDF
+                </Link>
+                <Link
+                  href="/tools/pdf-merge"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  PDF Merge
+                </Link>
+                <Link
+                  href="/tools/organize-pdf"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  Organize PDF
+                </Link>
+              </div>
+            </section>
+          </article>
+        </div>
+      </main>
+    </>
   );
 }

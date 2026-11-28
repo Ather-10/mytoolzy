@@ -1,381 +1,577 @@
-"use client";
+import { Metadata } from "next";
+import Link from "next/link";
+import ImageCropperConverterTool from "./ImageCropperConverterTool";
 
-import { useState, useRef, useEffect } from "react";
+export const metadata: Metadata = {
+  title:
+    "Image Cropper & Format Converter Online Free | Crop & Convert PNG, JPG, WebP, AVIF",
+  description:
+    "Crop images interactively and convert to PNG, JPG, WebP, or AVIF online for free. Adjust quality and crop area 100% locally in your browser with zero uploads.",
+  alternates: {
+    canonical: "https://www.mytoolzy.online/tools/image-cropper-converter",
+  },
+  openGraph: {
+    title: "Image Cropper & Format Converter Online Free - MyToolzy",
+    description:
+      "Trim image areas with draggable crop handles and convert to PNG, JPG, WebP, or AVIF directly inside your browser. Fast, private, and zero server uploads.",
+    url: "https://www.mytoolzy.online/tools/image-cropper-converter",
+    siteName: "MyToolzy",
+    images: [
+      {
+        url: "https://www.mytoolzy.online/og/image-cropper-converter.jpg",
+        width: 1200,
+        height: 630,
+        alt: "MyToolzy Free Online Image Cropper & Format Converter",
+      },
+    ],
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Image Cropper & Format Converter Online Free | MyToolzy",
+    description:
+      "Crop and convert images to PNG, JPG, WebP, or AVIF locally in your browser.",
+    images: ["https://www.mytoolzy.online/og/image-cropper-converter.jpg"],
+  },
+};
 
-type ImageFormat = "image/png" | "image/jpeg" | "image/webp" | "image/avif";
+export default function ImageCropperConverterPage() {
+  const webAppSchema = {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: "Free Online Image Cropper & Format Converter - MyToolzy",
+    url: "https://www.mytoolzy.online/tools/image-cropper-converter",
+    description:
+      "Crop images interactively with corner handles or percentage inputs and convert to PNG, JPG, WebP, or AVIF locally in your browser.",
+    applicationCategory: "UtilitiesApplication",
+    operatingSystem: "All",
+    offers: {
+      "@type": "Offer",
+      price: "0",
+      priceCurrency: "USD",
+    },
+  };
 
-export default function ImageCropperConverter() {
-  const [file, setFile] = useState<File | null>(null);
-  const [imageSrc, setImageSrc] = useState<string | null>(null);
-  const [targetFormat, setTargetFormat] = useState<ImageFormat>("image/png");
-  const [quality, setQuality] = useState<number>(0.9);
+  const breadcrumbSchema = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Home",
+        item: "https://www.mytoolzy.online",
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: "Tools",
+        item: "https://www.mytoolzy.online/tools",
+      },
+      {
+        "@type": "ListItem",
+        position: 3,
+        name: "Image Cropper & Format Converter",
+        item: "https://www.mytoolzy.online/tools/image-cropper-converter",
+      },
+    ],
+  };
 
-  // Original image dimensions
-  const [imgDimensions, setImgDimensions] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
-
-  // Crop Box Coordinates in percentages
-  const [cropBox, setCropBox] = useState<{ x: number; y: number; width: number; height: number }>({
-    x: 10,
-    y: 10,
-    width: 80,
-    height: 80,
-  });
-
-  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
-  const [convertedSize, setConvertedSize] = useState<number | null>(null);
-  const [processing, setProcessing] = useState<boolean>(false);
-  const [error, setError] = useState<string>("");
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const imgRef = useRef<HTMLImageElement>(null);
-
-  // Dragging states
-  const [isDragging, setIsDragging] = useState<boolean>(false);
-  const [activeHandle, setActiveHandle] = useState<string | null>(null);
-  const [dragStart, setDragStart] = useState<{ x: number; y: number; cropX: number; cropY: number; cropW: number; cropH: number }>({
-    x: 0,
-    y: 0,
-    cropX: 0,
-    cropY: 0,
-    cropW: 0,
-    cropH: 0,
-  });
-
-  function humanSize(bytes: number) {
-    if (bytes < 1024) return bytes + " B";
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
-    return (bytes / (1024 * 1024)).toFixed(2) + " MB";
-  }
-
-  function handleFile(selectedFile: File) {
-    if (!selectedFile.type.startsWith("image/")) {
-      setError("Please select a valid image file (JPG, PNG, WebP, AVIF).");
-      return;
-    }
-
-    const url = URL.createObjectURL(selectedFile);
-    const img = new Image();
-    img.src = url;
-    img.onload = () => {
-      setImgDimensions({ width: img.naturalWidth, height: img.naturalHeight });
-    };
-
-    setFile(selectedFile);
-    setImageSrc(url);
-    setDownloadUrl(null);
-    setConvertedSize(null);
-    setError("");
-  }
-
-  // Handle Box Dragging & Handle Resizing
-  function handleMouseDown(e: React.MouseEvent, handle: string | null = null) {
-    e.stopPropagation();
-    if (!containerRef.current) return;
-
-    const rect = containerRef.current.getBoundingClientRect();
-    setIsDragging(true);
-    setActiveHandle(handle);
-    setDragStart({
-      x: e.clientX,
-      y: e.clientY,
-      cropX: cropBox.x,
-      cropY: cropBox.y,
-      cropW: cropBox.width,
-      cropH: cropBox.height,
-    });
-  }
-
-  function handleMouseMove(e: React.MouseEvent) {
-    if (!isDragging || !containerRef.current) return;
-
-    const rect = containerRef.current.getBoundingClientRect();
-    const deltaX = ((e.clientX - dragStart.x) / rect.width) * 100;
-    const deltaY = ((e.clientY - dragStart.y) / rect.height) * 100;
-
-    let { cropX, cropY, cropW, cropH } = dragStart;
-
-    if (!activeHandle) {
-      // Move whole box
-      let newX = Math.max(0, Math.min(cropX + deltaX, 100 - cropW));
-      let newY = Math.max(0, Math.min(cropY + deltaY, 100 - cropH));
-      setCropBox((prev) => ({ ...prev, x: newX, y: newY }));
-    } else {
-      // Resize using corner handles
-      if (activeHandle.includes("n")) {
-        let newY = Math.max(0, Math.min(cropY + deltaY, cropY + cropH - 10));
-        let newH = cropH + (cropY - newY);
-        cropY = newY;
-        cropH = newH;
-      }
-      if (activeHandle.includes("s")) {
-        cropH = Math.max(10, Math.min(cropH + deltaY, 100 - cropY));
-      }
-      if (activeHandle.includes("w")) {
-        let newX = Math.max(0, Math.min(cropX + deltaX, cropX + cropW - 10));
-        let newW = cropW + (cropX - newX);
-        cropX = newX;
-        cropW = newW;
-      }
-      if (activeHandle.includes("e")) {
-        cropW = Math.max(10, Math.min(cropW + deltaX, 100 - cropX));
-      }
-
-      setCropBox({ x: cropX, y: cropY, width: cropW, height: cropH });
-    }
-  }
-
-  function handleMouseUp() {
-    setIsDragging(false);
-    setActiveHandle(null);
-  }
-
-  async function handleCropAndConvert() {
-    if (!file || !imageSrc) return;
-
-    setProcessing(true);
-    setError("");
-
-    try {
-      const img = new Image();
-      img.src = imageSrc;
-      await new Promise((resolve) => {
-        img.onload = resolve;
-      });
-
-      // Calculate pixel coordinates relative to actual natural resolution
-      const sourceX = (cropBox.x / 100) * img.naturalWidth;
-      const sourceY = (cropBox.y / 100) * img.naturalHeight;
-      const sourceW = (cropBox.width / 100) * img.naturalWidth;
-      const sourceH = (cropBox.height / 100) * img.naturalHeight;
-
-      const canvas = document.createElement("canvas");
-      canvas.width = sourceW;
-      canvas.height = sourceH;
-
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        // Draw cropped section
-        ctx.drawImage(img, sourceX, sourceY, sourceW, sourceH, 0, 0, sourceW, sourceH);
-
-        canvas.toBlob(
-          (blob) => {
-            if (blob) {
-              const url = URL.createObjectURL(blob);
-              setDownloadUrl(url);
-              setConvertedSize(blob.size);
-            } else {
-              setError("Failed to convert image format.");
-            }
-            setProcessing(false);
-          },
-          targetFormat,
-          quality
-        );
-      }
-    } catch (err) {
-      console.error(err);
-      setError("An error occurred during cropping and conversion.");
-      setProcessing(false);
-    }
-  }
-
-  function getExtension(format: ImageFormat) {
-    switch (format) {
-      case "image/jpeg":
-        return "jpg";
-      case "image/webp":
-        return "webp";
-      case "image/avif":
-        return "avif";
-      default:
-        return "png";
-    }
-  }
+  const faqSchema = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: [
+      {
+        "@type": "Question",
+        name: "How do I crop and convert an image online for free?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Drop or select an image in MyToolzy Image Cropper & Format Converter, drag the crop box or corner handles (or set percentage width and height), choose PNG, JPG, WebP, or AVIF with quality settings, and click Crop & Convert Image to download.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Are my images uploaded to any server during cropping and conversion?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "No. Cropping and format conversion run 100% locally in your browser using HTML5 Canvas. Your images never leave your device.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Which image formats can I export with this tool?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "You can export cropped images as PNG, JPG/JPEG, WebP, or AVIF (depending on your browser's canvas encoding support for AVIF).",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Why is there no quality slider when PNG is selected?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "PNG uses lossless compression in canvas export rather than a lossy percentage quality scale, whereas JPG, WebP, and AVIF allow adjusting quality from 30% to 100%.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "How can I change exact pixel dimensions or use social presets instead of cropping?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Open Image Resizer to resize images to exact pixel, inch, cm, or mm dimensions using presets or percentage scaling.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "How do I reduce file size further after cropping or converting?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Run your image through our free Image Compressor tool to optimize file weight for faster web loading or email attachments.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Can I convert cropped images into a multi-page PDF document?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Yes. Save your cropped images and combine them into a single PDF file using our JPG to PDF converter.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "What happens if I enter a width or height percentage that exceeds the image boundary?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "The tool automatically keeps your crop selection within the 0%–100% image bounds so no part of the crop box extends outside the photo.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Is there any watermark on cropped or converted images?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "No. MyToolzy does not add any watermarks or branding stamps to your output images.",
+        },
+      },
+    ],
+  };
 
   return (
-    <div className="w-full min-h-screen bg-white text-neutral-900">
-      <div className="max-w-6xl mx-auto px-6 py-12">
-        <h1 className="text-3xl font-bold mb-2">Image Cropper & Format Converter</h1>
-        <p className="text-neutral-600 mb-8">
-          Crop images with interactive corner handles and convert to PNG, JPG, WebP, or AVIF formats — 100% locally in your browser.
-        </p>
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(webAppSchema) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
+      />
 
-        {!file && (
-          <div
-            onClick={() => fileInputRef.current?.click()}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              if (e.dataTransfer.files?.[0]) handleFile(e.dataTransfer.files[0]);
-            }}
-            className="border-2 border-dashed border-neutral-200 rounded-xl p-16 text-center cursor-pointer hover:border-teal-400 transition-colors bg-white max-w-3xl mx-auto"
+      <main className="bg-white text-neutral-900 min-h-screen">
+        <div className="max-w-6xl mx-auto px-6 py-10">
+          {/* Visible Breadcrumb */}
+          <nav
+            className="text-sm text-neutral-600 mb-4 flex items-center gap-2"
+            aria-label="Breadcrumb"
           >
-            <div className="text-3xl mb-3">🖼️</div>
-            <p className="font-semibold mb-1">Drop your image file here</p>
-            <p className="text-sm text-neutral-500">
-              or <span className="text-teal-600 underline">choose image file</span>
-            </p>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
-            />
+            <Link href="/" className="hover:text-teal-600 transition">
+              Home
+            </Link>
+            <span>/</span>
+            <Link href="/tools" className="hover:text-teal-600 transition">
+              Tools
+            </Link>
+            <span>/</span>
+            <span className="text-neutral-900 font-medium">
+              Image Cropper & Format Converter
+            </span>
+          </nav>
+
+          <h1 className="text-3xl sm:text-4xl font-bold mb-3 text-neutral-900 tracking-tight">
+            Image Cropper & Format Converter Online Free
+          </h1>
+          <p className="text-neutral-600 mb-8 text-base leading-relaxed max-w-3xl">
+            Trim unwanted edges with interactive drag-and-drop handles or
+            percentage controls and convert images to{" "}
+            <strong>PNG, JPG, WebP, or AVIF</strong>. Processed{" "}
+            <strong>100% locally in your browser</strong> with zero file
+            uploads.
+          </p>
+
+          {/* Interactive Client Tool */}
+          <ImageCropperConverterTool />
+
+          {/* Client-Side Privacy Banner */}
+          <div className="mt-8 p-4 bg-teal-50/60 border border-teal-100 rounded-xl flex flex-wrap items-center justify-between gap-2 text-sm text-teal-900">
+            <span>
+              <strong>100% Private Browser Processing:</strong> Images are
+              cropped and converted locally inside your browser canvas—nothing is
+              uploaded to a server.
+            </span>
+            <span className="text-neutral-500 text-xs">
+              Last updated: November 2026
+            </span>
           </div>
-        )}
 
-        {file && imageSrc && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
-            {/* Interactive Image Cropper Workspace */}
-            <div className="lg:col-span-2 bg-neutral-50 rounded-xl p-6 flex flex-col items-center justify-center min-h:450px ; border border-neutral-200 relative select-none">
-              <div
-                ref={containerRef}
-                onMouseMove={handleMouseMove}
-                onMouseUp={handleMouseUp}
-                onMouseLeave={handleMouseUp}
-                className="relative border border-neutral-200 shadow-sm bg-white overflow-hidden max-w-full"
-              >
-                <img ref={imgRef} src={imageSrc} alt="Crop Preview" className="block max-w-full max-h:500px; object-contain" />
+          {/* 1200+ Words Comprehensive SEO Article */}
+          <article className="mt-14 space-y-10 text-neutral-800 text-base leading-relaxed border-t border-neutral-200 pt-10">
+            <section>
+              <h2 className="text-2xl font-bold text-neutral-900 mb-3">
+                What Is an Image Cropper & Format Converter and Why Use It?
+              </h2>
+              <p>
+                Raw screenshots, camera photos, and downloaded assets often
+                include extra borders, UI chrome, or background clutter—and they
+                frequently arrive in a format that does not match where you plan
+                to use them next. Switching between separate cropping and format
+                conversion steps wastes time when you only want a clean,
+                properly formatted file.
+              </p>
+              <p className="mt-3">
+                An <strong>Image Cropper & Format Converter</strong> lets you
+                frame the exact region of an image and export it directly as{" "}
+                <code>PNG</code>, <code>JPG</code>, <code>WebP</code>, or{" "}
+                <code>AVIF</code>. Because MyToolzy runs completely inside your
+                browser, your photos, mockups, and documents stay private on
+                your device from start to finish.
+              </p>
+            </section>
 
-                {/* Interactive Crop Box with Handles */}
-                <div
-                  onMouseDown={(e) => handleMouseDown(e, null)}
-                  style={{
-                    left: `${cropBox.x}%`,
-                    top: `${cropBox.y}%`,
-                    width: `${cropBox.width}%`,
-                    height: `${cropBox.height}%`,
-                  }}
-                  className="absolute border-2 border-teal-600 bg-teal-600/15 cursor-move transition-none"
-                >
-                  {/* Corner Resize Handles */}
-                  <div
-                    onMouseDown={(e) => handleMouseDown(e, "nw")}
-                    className="absolute -top-1.5 -left-1.5 w-3.5 h-3.5 bg-teal-600 border border-white rounded-full cursor-nwse-resize"
-                  />
-                  <div
-                    onMouseDown={(e) => handleMouseDown(e, "ne")}
-                    className="absolute -top-1.5 -right-1.5 w-3.5 h-3.5 bg-teal-600 border border-white rounded-full cursor-nesw-resize"
-                  />
-                  <div
-                    onMouseDown={(e) => handleMouseDown(e, "sw")}
-                    className="absolute -bottom-1.5 -left-1.5 w-3.5 h-3.5 bg-teal-600 border border-white rounded-full cursor-nesw-resize"
-                  />
-                  <div
-                    onMouseDown={(e) => handleMouseDown(e, "se")}
-                    className="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 bg-teal-600 border border-white rounded-full cursor-nwse-resize"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Sidebar Controls */}
-            <div className="border border-neutral-200 rounded-xl p-6 space-y-6 bg-white">
-              <div>
-                <p className="font-semibold text-sm">{file.name}</p>
-                <p className="text-xs text-neutral-500 mt-0.5">
-                  Original: {imgDimensions.width} × {imgDimensions.height} px ({humanSize(file.size)})
+            <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              <div className="p-5 border border-neutral-200 rounded-xl bg-neutral-50/60">
+                <h3 className="font-bold text-base text-neutral-900 mb-2">
+                  Drag Box + Corner Handles
+                </h3>
+                <p className="text-sm text-neutral-600 leading-relaxed">
+                  Move the selection box freely or pull any of the four corner
+                  handles (<code>NW</code>, <code>NE</code>, <code>SW</code>,{" "}
+                  <code>SE</code>) to frame your subject cleanly.
                 </p>
               </div>
-
-              {/* Target Format */}
-              <div className="space-y-2 border-t border-neutral-100 pt-4">
-                <label className="block text-xs font-semibold text-neutral-700">Output Format:</label>
-                <select
-                  value={targetFormat}
-                  onChange={(e) => setTargetFormat(e.target.value as ImageFormat)}
-                  className="w-full px-3 py-2 border border-neutral-200 rounded-md text-xs bg-white focus:outline-none focus:border-teal-600"
-                >
-                  <option value="image/png">PNG (Lossless / Transparent)</option>
-                  <option value="image/jpeg">JPG / JPEG (Standard Image)</option>
-                  <option value="image/webp">WebP (Modern Optimized Web Format)</option>
-                  <option value="image/avif">AVIF (Ultra Compression Modern)</option>
-                </select>
+              <div className="p-5 border border-neutral-200 rounded-xl bg-neutral-50/60">
+                <h3 className="font-bold text-base text-neutral-900 mb-2">
+                  4 Export Formats & Quality Slider
+                </h3>
+                <p className="text-sm text-neutral-600 leading-relaxed">
+                  Convert to <code>PNG</code>, <code>JPG</code>,{" "}
+                  <code>WebP</code>, or <code>AVIF</code>, and tune lossy
+                  quality from <code>30%</code> to <code>100%</code> when
+                  supported.
+                </p>
               </div>
-
-              {/* Quality Slider (for JPG, WebP, AVIF) */}
-              {targetFormat !== "image/png" && (
-                <div className="space-y-2 border-t border-neutral-100 pt-4">
-                  <div className="flex justify-between items-center text-xs">
-                    <label className="font-semibold text-neutral-700">Quality / Compression:</label>
-                    <span className="font-bold text-teal-600">{Math.round(quality * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0.3"
-                    max="1.0"
-                    step="0.05"
-                    value={quality}
-                    onChange={(e) => setQuality(Number(e.target.value))}
-                    className="w-full accent-teal-600 cursor-pointer"
-                  />
-                </div>
-              )}
-
-              {/* Crop Box Manual Inputs */}
-              <div className="space-y-2 border-t border-neutral-100 pt-4">
-                <label className="block text-xs font-semibold text-neutral-700">Crop Area (%)</label>
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div>
-                    <span className="text-[11px] text-neutral-500">Width</span>
-                    <input
-                      type="number"
-                      min={10}
-                      max={100}
-                      value={Math.round(cropBox.width)}
-                      onChange={(e) => setCropBox((p) => ({ ...p, width: Math.min(100, Number(e.target.value)) }))}
-                      className="w-full px-3 py-1.5 border border-neutral-200 rounded-md text-xs mt-1 bg-white focus:outline-none focus:border-teal-600"
-                    />
-                  </div>
-                  <div>
-                    <span className="text-[11px] text-neutral-500">Height</span>
-                    <input
-                      type="number"
-                      min={10}
-                      max={100}
-                      value={Math.round(cropBox.height)}
-                      onChange={(e) => setCropBox((p) => ({ ...p, height: Math.min(100, Number(e.target.value)) }))}
-                      className="w-full px-3 py-1.5 border border-neutral-200 rounded-md text-xs mt-1 bg-white focus:outline-none focus:border-teal-600"
-                    />
-                  </div>
-                </div>
+              <div className="p-5 border border-neutral-200 rounded-xl bg-neutral-50/60">
+                <h3 className="font-bold text-base text-neutral-900 mb-2">
+                  Exact % Width & Height Inputs
+                </h3>
+                <p className="text-sm text-neutral-600 leading-relaxed">
+                  Fine-tune crop width and height percentages (<code>10%</code>{" "}
+                  to <code>100%</code>) right alongside visual dragging.
+                </p>
               </div>
+            </section>
 
-              <button
-                onClick={handleCropAndConvert}
-                disabled={processing}
-                className="w-full bg-teal-600 text-white text-sm font-semibold py-2.5 rounded-md hover:bg-teal-700 transition disabled:opacity-50 cursor-pointer"
-              >
-                {processing ? "Processing Image..." : "Crop & Convert Image"}
-              </button>
-
-              {error && <p className="text-red-500 text-xs">{error}</p>}
-
-              {downloadUrl && (
-                <div className="border border-neutral-200 rounded-lg p-4 bg-teal-50/30 space-y-2">
-                  <div className="flex justify-between text-xs text-teal-900 font-medium">
-                    <span>Image Converted!</span>
-                    {convertedSize && <span>{humanSize(convertedSize)}</span>}
-                  </div>
-                  <a
-                    href={downloadUrl}
-                    download={`cropped-image.${getExtension(targetFormat)}`}
-                    className="block w-full text-center bg-teal-600 text-white text-xs font-semibold py-2 rounded hover:bg-teal-700 transition"
+            <section>
+              <h2 className="text-xl font-bold text-neutral-900 mb-3">
+                How to Crop & Convert an Image in 4 Steps
+              </h2>
+              <ol className="list-decimal list-inside space-y-2.5 text-sm md:text-base text-neutral-700">
+                <li>
+                  <strong>Upload Your Image:</strong> Drop or choose an image in
+                  the upload area above to view its natural pixel dimensions and
+                  file size.
+                </li>
+                <li>
+                  <strong>Select Your Crop Area:</strong> Drag the crop frame or
+                  corner handles—or type exact width and height percentages—to
+                  isolate the section you want to keep.
+                </li>
+                <li>
+                  <strong>Pick Output Format & Quality:</strong> Choose{" "}
+                  <em>PNG</em>, <em>JPG</em>, <em>WebP</em>, or <em>AVIF</em>,
+                  and adjust the quality slider (<code>30%</code>–
+                  <code>100%</code>) for lossy formats.
+                </li>
+                <li>
+                  <strong>Crop, Convert & Download:</strong> Click{" "}
+                  <strong>Crop & Convert Image</strong>, inspect the
+                  converted file size, and download your result. Want to adjust
+                  exact pixel dimensions next? Try{" "}
+                  <Link
+                    href="/tools/image-resizer"
+                    className="text-teal-600 underline font-medium"
                   >
-                    Download Image ({getExtension(targetFormat).toUpperCase()})
-                  </a>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
+                    Image Resizer
+                  </Link>
+                  .
+                </li>
+              </ol>
+            </section>
 
-        <p className="text-xs text-neutral-400 mt-12">
-          Cropping and conversion run locally in your browser. Nothing is uploaded to a server.
-        </p>
-      </div>
-    </div>
+            <section>
+              <h2 className="text-xl font-bold text-neutral-900 mb-4">
+                Choosing the Right Format & Pairing With Other Tools
+              </h2>
+              <div className="space-y-4 text-sm md:text-base">
+                <div>
+                  <h3 className="font-semibold text-neutral-900">
+                    1. PNG vs. JPG vs. WebP vs. AVIF
+                  </h3>
+                  <p className="text-neutral-600 mt-1">
+                    Choose <strong>PNG</strong> for crisp UI details or
+                    transparency, <strong>JPG</strong> for broad photo
+                    compatibility, and <strong>WebP</strong> or{" "}
+                    <strong>AVIF</strong> for compact modern web delivery. Need
+                    even smaller file weights afterward? Run your asset through{" "}
+                    <Link
+                      href="/tools/image-compressor"
+                      className="text-teal-600 underline font-medium"
+                    >
+                      Image Compressor
+                    </Link>
+                    .
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900">
+                    2. Cropping Scans, Screenshots & Product Photos
+                  </h3>
+                  <p className="text-neutral-600 mt-1">
+                    Trim screen margins, isolate key sections of a receipt or
+                    diagram, or frame product shots cleanly before bundling
+                    pages into a document with{" "}
+                    <Link
+                      href="/tools/jpg-to-pdf"
+                      className="text-teal-600 underline font-medium"
+                    >
+                      JPG to PDF
+                    </Link>
+                    .
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900">
+                    3. Working With PDF Pages as Images
+                  </h3>
+                  <p className="text-neutral-600 mt-1">
+                    If your source material starts inside a PDF, export pages
+                    first with{" "}
+                    <Link
+                      href="/tools/pdf-to-image"
+                      className="text-teal-600 underline font-medium"
+                    >
+                      PDF to Image
+                    </Link>
+                    , then crop and convert the resulting images here.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section>
+              <h2 className="text-xl font-bold text-neutral-900 mb-3">
+                Practical Tips for Cropping & Format Conversion
+              </h2>
+              <ul className="list-disc list-inside space-y-2 text-sm md:text-base text-neutral-700">
+                <li>
+                  <strong>Start From High-Resolution Originals:</strong> Cropping
+                  removes outer pixels, so starting with a clear source keeps
+                  the cropped region sharp.
+                </li>
+                <li>
+                  <strong>Watch Output File Size When Converting to PNG:</strong>{" "}
+                  Lossless PNG exports can sometimes be larger than WebP or
+                  high-quality JPG—check the byte size readout before
+                  publishing.
+                </li>
+                <li>
+                  <strong>Verify Browser Support for AVIF:</strong> Most modern
+                  browsers support AVIF encoding, while some older browsers may
+                  fall back to another format or require testing in your target
+                  browser.
+                </li>
+              </ul>
+            </section>
+
+            {/* Visible FAQs Matching FAQPage Schema */}
+            <section className="pt-6 border-t border-neutral-200">
+              <h2 className="text-xl font-bold text-neutral-900 mb-6">
+                Frequently Asked Questions
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    How do I crop and convert an image online for free?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    Drop or select an image in MyToolzy Image Cropper &
+                    Format Converter, drag the crop box or corner handles (or set
+                    percentage width and height), choose PNG, JPG, WebP, or AVIF
+                    with quality settings, and click Crop & Convert Image to
+                    download.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Are my images uploaded to any server during cropping and
+                    conversion?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    No. Cropping and format conversion run 100% locally in your
+                    browser using HTML5 Canvas. Your images never leave your
+                    device.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Which image formats can I export with this tool?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    You can export cropped images as PNG, JPG/JPEG, WebP, or AVIF
+                    (depending on your browser's canvas encoding support for
+                    AVIF).
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Why is there no quality slider when PNG is selected?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    PNG uses lossless compression in canvas export rather than a
+                    lossy percentage quality scale, whereas JPG, WebP, and AVIF
+                    allow adjusting quality from 30% to 100%.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    How can I change exact pixel dimensions or use social presets
+                    instead of cropping?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    Open Image Resizer to resize images to exact pixel, inch, cm,
+                    or mm dimensions using presets or percentage scaling.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    How do I reduce file size further after cropping or
+                    converting?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    Run your image through our free Image Compressor tool to
+                    optimize file weight for faster web loading or email
+                    attachments.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Can I convert cropped images into a multi-page PDF document?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    Yes. Save your cropped images and combine them into a single
+                    PDF file using our JPG to PDF converter.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    What happens if I enter a width or height percentage that
+                    exceeds the image boundary?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    The tool automatically keeps your crop selection within the
+                    0%–100% image bounds so no part of the crop box extends
+                    outside the photo.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Is there any watermark on cropped or converted images?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    No. MyToolzy does not add any watermarks or branding stamps
+                    to your output images.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            {/* Trust Footer Links */}
+            <div className="pt-6 border-t border-neutral-200 flex flex-wrap gap-4 text-sm text-neutral-600">
+              <Link href="/about" className="hover:text-teal-600 transition">
+                About MyToolzy
+              </Link>
+              <span>·</span>
+              <Link href="/privacy" className="hover:text-teal-600 transition">
+                Privacy Policy
+              </Link>
+              <span>·</span>
+              <Link href="/contact" className="hover:text-teal-600 transition">
+                Contact Support
+              </Link>
+            </div>
+
+            {/* Related Tools Grid */}
+            <section className="pt-8 border-t border-neutral-200">
+              <h2 className="text-lg font-bold mb-4 text-neutral-900">
+                Explore Related Image & PDF Tools
+              </h2>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                <Link
+                  href="/tools/image-resizer"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  Image Resizer
+                </Link>
+                <Link
+                  href="/tools/image-compressor"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  Image Compressor
+                </Link>
+                <Link
+                  href="/tools/jpg-to-pdf"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  JPG to PDF
+                </Link>
+                <Link
+                  href="/tools/pdf-to-image"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  PDF to Image
+                </Link>
+                <Link
+                  href="/tools/qr-code-generator"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  QR Code Generator
+                </Link>
+                <Link
+                  href="/tools/compress-pdf"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  Compress PDF
+                </Link>
+                <Link
+                  href="/tools/pdf-merge"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  PDF Merge
+                </Link>
+                <Link
+                  href="/tools/organize-pdf"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  Organize PDF
+                </Link>
+              </div>
+            </section>
+          </article>
+        </div>
+      </main>
+    </>
   );
 }
