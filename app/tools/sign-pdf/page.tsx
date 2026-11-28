@@ -1,783 +1,594 @@
-"use client";
+import { Metadata } from "next";
+import Link from "next/link";
+import SignPdfTool from "./SignPdfTool";
 
-import React, { useState, useRef, useEffect } from "react";
-import { PDFDocument } from "pdf-lib";
-
-interface SignatureOverlay {
-  id: string;
-  dataUrl: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  page: number;
-}
+export const metadata: Metadata = {
+  title: "Sign PDF Online Free | Draw, Type or Upload Electronic Signature",
+  description:
+    "Sign PDF documents online for free. Draw your signature with mouse or touch, type stylized cursive signatures, or upload a transparent company stamp locally in your browser.",
+  alternates: {
+    canonical: "https://www.mytoolzy.online/tools/sign-pdf",
+  },
+  openGraph: {
+    title: "Sign PDF Online Free - Add Electronic Signatures & Stamps",
+    description:
+      "Add handwritten signatures, typed initials, or PNG company stamps to any PDF directly inside your browser. 100% private with zero file uploads.",
+    url: "https://www.mytoolzy.online/tools/sign-pdf",
+    siteName: "MyToolzy",
+    images: [
+      {
+        url: "https://www.mytoolzy.online/og/sign-pdf.jpg",
+        width: 1200,
+        height: 630,
+        alt: "MyToolzy Free Online Sign PDF Tool",
+      },
+    ],
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Sign PDF Online Free | MyToolzy",
+    description:
+      "Draw, type, or upload signatures and stamps onto PDF documents locally in your browser.",
+    images: ["https://www.mytoolzy.online/og/sign-pdf.jpg"],
+  },
+};
 
 export default function SignPdfPage() {
-  const [file, setFile] = useState<File | null>(null);
-  const [pageIndex, setPageIndex] = useState<number>(1);
-  const [totalPages, setTotalPages] = useState<number>(1);
+  const webAppSchema = {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: "Free Online Sign PDF Tool - MyToolzy",
+    url: "https://www.mytoolzy.online/tools/sign-pdf",
+    description:
+      "Sign PDF files online by drawing, typing, or uploading an image signature or company stamp locally in your web browser.",
+    applicationCategory: "BusinessApplication",
+    operatingSystem: "All",
+    offers: {
+      "@type": "Offer",
+      price: "0",
+      priceCurrency: "USD",
+    },
+  };
 
-  const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<"draw" | "type" | "upload">("draw");
+  const breadcrumbSchema = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Home",
+        item: "https://www.mytoolzy.online",
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: "Tools",
+        item: "https://www.mytoolzy.online/tools",
+      },
+      {
+        "@type": "ListItem",
+        position: 3,
+        name: "Sign PDF",
+        item: "https://www.mytoolzy.online/tools/sign-pdf",
+      },
+    ],
+  };
 
-  const [drawColor, setDrawColor] = useState<string>("#000000");
-  const [drawLineWidth, setDrawLineWidth] = useState<number>(3);
-
-  const [typedText, setTypedText] = useState<string>("");
-  const [typedColor, setTypedColor] = useState<string>("#000000");
-  const [selectedFontStyle, setSelectedFontStyle] = useState<string>("font-brush");
-
-  const [signatures, setSignatures] = useState<SignatureOverlay[]>([]);
-  const [activeSigId, setActiveSigId] = useState<string | null>(null);
-
-  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
-  const [processing, setProcessing] = useState<boolean>(false);
-  const [error, setError] = useState<string>("");
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const signatureInputRef = useRef<HTMLInputElement>(null);
-  const drawCanvasRef = useRef<HTMLCanvasElement>(null);
-  const pdfCanvasRef = useRef<HTMLCanvasElement>(null);
-  const pdfContainerRef = useRef<HTMLDivElement>(null);
-  const renderTaskRef = useRef<any>(null);
-
-  const [isDrawing, setIsDrawing] = useState<boolean>(false);
-  const [isDraggingSig, setIsDraggingSig] = useState<boolean>(false);
-  const [dragStart, setDragStart] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-
-  const colorPresets = [
-    { name: "Black", hex: "#000000" },
-    { name: "Dark Blue", hex: "#1e3a8a" },
-    { name: "Teal", hex: "#0d9488" },
-    { name: "Red", hex: "#dc2626" },
-    { name: "Green", hex: "#16a34a" },
-  ];
-
-  function humanSize(bytes: number) {
-    if (bytes < 1024) return bytes + " B";
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
-    return (bytes / (1024 * 1024)).toFixed(2) + " MB";
-  }
-
-  async function handleFile(selectedFile: File) {
-    if (selectedFile.type !== "application/pdf") {
-      setError("Please select a valid PDF file.");
-      return;
-    }
-    setFile(selectedFile);
-    setDownloadUrl(null);
-    setError("");
-    setPageIndex(1);
-    setSignatures([]);
-    setIsModalOpen(true);
-  }
-
-  useEffect(() => {
-    if (!file) return;
-    let isMounted = true;
-
-    async function renderPage() {
-      try {
-        // @ts-ignore
-        const pdfjsLib = await import("pdfjs-dist");
-        pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
-
-        if (!file) return;
-        const arrayBuffer = await file.arrayBuffer();
-        const pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-
-        if (isMounted) setTotalPages(pdfDoc.numPages);
-
-        const page = await pdfDoc.getPage(pageIndex);
-
-        // ── FIX: Scale PDF to fit container width on mobile ──
-        const container = pdfContainerRef.current;
-        const containerWidth = container?.clientWidth || window.innerWidth - 48;
-        const baseViewport = page.getViewport({ scale: 1 });
-        const scale = Math.min(1.2, containerWidth / baseViewport.width);
-        const viewport = page.getViewport({ scale });
-
-        const canvas = pdfCanvasRef.current;
-        if (canvas) {
-          const context = canvas.getContext("2d");
-          canvas.width = viewport.width;
-          canvas.height = viewport.height;
-
-          if (renderTaskRef.current) renderTaskRef.current.cancel();
-
-          if (context) {
-            const renderTask = page.render({
-              canvasContext: context,
-              viewport,
-              canvas,
-            } as any);
-            renderTaskRef.current = renderTask;
-            await renderTask.promise.catch((err: any) => {
-              if (err?.name !== "RenderingCancelledException") console.error(err);
-            });
-          }
-        }
-      } catch (err) {
-        console.error(err);
-      }
-    }
-
-    renderPage();
-    return () => {
-      isMounted = false;
-      if (renderTaskRef.current) renderTaskRef.current.cancel();
-    };
-  }, [file, pageIndex]);
-
-  // ── DRAW — Mouse ──
-  function getCanvasPos(e: React.MouseEvent<HTMLCanvasElement>) {
-    const canvas = drawCanvasRef.current!;
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    return {
-      x: (e.clientX - rect.left) * scaleX,
-      y: (e.clientY - rect.top) * scaleY,
-    };
-  }
-
-  function startDraw(e: React.MouseEvent<HTMLCanvasElement>) {
-    setIsDrawing(true);
-    const canvas = drawCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const pos = getCanvasPos(e);
-    ctx.beginPath();
-    ctx.moveTo(pos.x, pos.y);
-  }
-
-  function draw(e: React.MouseEvent<HTMLCanvasElement>) {
-    if (!isDrawing) return;
-    const canvas = drawCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const pos = getCanvasPos(e);
-    ctx.lineWidth = drawLineWidth;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.strokeStyle = drawColor;
-    ctx.lineTo(pos.x, pos.y);
-    ctx.stroke();
-  }
-
-  function stopDraw() {
-    setIsDrawing(false);
-  }
-
-  // ── DRAW — Touch ──
-  function getTouchCanvasPos(e: React.TouchEvent<HTMLCanvasElement>) {
-    const canvas = drawCanvasRef.current!;
-    const rect = canvas.getBoundingClientRect();
-    const touch = e.touches[0];
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    return {
-      x: (touch.clientX - rect.left) * scaleX,
-      y: (touch.clientY - rect.top) * scaleY,
-    };
-  }
-
-  function startDrawTouch(e: React.TouchEvent<HTMLCanvasElement>) {
-    e.preventDefault();
-    setIsDrawing(true);
-    const canvas = drawCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const pos = getTouchCanvasPos(e);
-    ctx.beginPath();
-    ctx.moveTo(pos.x, pos.y);
-  }
-
-  function drawTouch(e: React.TouchEvent<HTMLCanvasElement>) {
-    e.preventDefault();
-    if (!isDrawing) return;
-    const canvas = drawCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const pos = getTouchCanvasPos(e);
-    ctx.lineWidth = drawLineWidth;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.strokeStyle = drawColor;
-    ctx.lineTo(pos.x, pos.y);
-    ctx.stroke();
-  }
-
-  function stopDrawTouch(e: React.TouchEvent<HTMLCanvasElement>) {
-    e.preventDefault();
-    setIsDrawing(false);
-  }
-
-  function clearDrawCanvas() {
-    const canvas = drawCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
-  }
-
-  function applyCreatedSignature() {
-    let generatedDataUrl = "";
-
-    if (activeTab === "draw") {
-      const canvas = drawCanvasRef.current;
-      if (canvas) generatedDataUrl = canvas.toDataURL("image/png");
-    } else if (activeTab === "type") {
-      if (!typedText.trim()) return;
-      const tempCanvas = document.createElement("canvas");
-      tempCanvas.width = 500;
-      tempCanvas.height = 150;
-      const ctx = tempCanvas.getContext("2d");
-      if (ctx) {
-        ctx.clearRect(0, 0, tempCanvas.width, tempCanvas.height);
-        let fontName = "'Brush Script MT', cursive, sans-serif";
-        if (selectedFontStyle === "font-script") fontName = "'Great Vibes', 'Dancing Script', cursive, sans-serif";
-        else if (selectedFontStyle === "font-hand") fontName = "'Caveat', 'Pacifico', cursive, sans-serif";
-        ctx.font = `italic 42px ${fontName}`;
-        ctx.fillStyle = typedColor;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(typedText, 250, 75);
-        generatedDataUrl = tempCanvas.toDataURL("image/png");
-      }
-    }
-
-    if (generatedDataUrl) {
-      const newSig: SignatureOverlay = {
-        id: `sig-${Date.now()}`,
-        dataUrl: generatedDataUrl,
-        x: 35, y: 35, width: 30, height: 15,
-        page: pageIndex,
-      };
-      setSignatures((prev) => [...prev, newSig]);
-      setActiveSigId(newSig.id);
-      setIsModalOpen(false);
-      clearDrawCanvas();
-    }
-  }
-
-  function handleImageUpload(selectedImg: File) {
-    if (!selectedImg.type.startsWith("image/")) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      if (e.target?.result) {
-        const newSig: SignatureOverlay = {
-          id: `sig-${Date.now()}`,
-          dataUrl: e.target.result as string,
-          x: 35, y: 35, width: 30, height: 15,
-          page: pageIndex,
-        };
-        setSignatures((prev) => [...prev, newSig]);
-        setActiveSigId(newSig.id);
-        setIsModalOpen(false);
-      }
-    };
-    reader.readAsDataURL(selectedImg);
-  }
-
-  // ── SIG DRAG — shared logic ──
-  function startSigDrag(id: string, clientX: number, clientY: number) {
-    setActiveSigId(id);
-    if (!pdfContainerRef.current) return;
-    const rect = pdfContainerRef.current.getBoundingClientRect();
-    const sig = signatures.find((s) => s.id === id);
-    if (!sig) return;
-    setIsDraggingSig(true);
-    setDragStart({
-      x: clientX - rect.left - (sig.x * rect.width) / 100,
-      y: clientY - rect.top - (sig.y * rect.height) / 100,
-    });
-  }
-
-  function moveSigDrag(clientX: number, clientY: number) {
-    if (!isDraggingSig || !activeSigId || !pdfContainerRef.current) return;
-    const rect = pdfContainerRef.current.getBoundingClientRect();
-    const sig = signatures.find((s) => s.id === activeSigId);
-    if (!sig) return;
-    let newX = ((clientX - rect.left - dragStart.x) / rect.width) * 100;
-    let newY = ((clientY - rect.top - dragStart.y) / rect.height) * 100;
-    newX = Math.max(0, Math.min(newX, 100 - sig.width));
-    newY = Math.max(0, Math.min(newY, 100 - sig.height));
-    setSignatures((prev) =>
-      prev.map((s) => (s.id === activeSigId ? { ...s, x: newX, y: newY } : s))
-    );
-  }
-
-  // ── SIG DRAG — Mouse ──
-  function handleMouseDownSig(e: React.MouseEvent, id: string) {
-    e.stopPropagation();
-    startSigDrag(id, e.clientX, e.clientY);
-  }
-
-  function handleMouseMoveSig(e: React.MouseEvent) {
-    moveSigDrag(e.clientX, e.clientY);
-  }
-
-  function handleMouseUpSig() {
-    setIsDraggingSig(false);
-  }
-
-  // ── SIG DRAG — Touch ──
-  function handleTouchDownSig(e: React.TouchEvent, id: string) {
-    e.stopPropagation();
-    e.preventDefault();
-    const touch = e.touches[0];
-    startSigDrag(id, touch.clientX, touch.clientY);
-  }
-
-  function handleTouchMoveSig(e: React.TouchEvent) {
-    e.preventDefault();
-    const touch = e.touches[0];
-    moveSigDrag(touch.clientX, touch.clientY);
-  }
-
-  function handleTouchEndSig(e: React.TouchEvent) {
-    e.preventDefault();
-    setIsDraggingSig(false);
-  }
-
-  function removeSignature(id: string) {
-    setSignatures((prev) => prev.filter((s) => s.id !== id));
-    if (activeSigId === id) setActiveSigId(null);
-  }
-
-  async function handleSignPdf() {
-    if (!file || signatures.length === 0) {
-      setError("Please add at least one signature or stamp to the document.");
-      return;
-    }
-    setProcessing(true);
-    setError("");
-    try {
-      const arrayBuffer = await file.arrayBuffer();
-      const pdfDoc = await PDFDocument.load(arrayBuffer, { ignoreEncryption: true });
-      const pages = pdfDoc.getPages();
-
-      for (const sig of signatures) {
-        const targetPage = pages[sig.page - 1];
-        if (!targetPage) continue;
-        const { width, height } = targetPage.getSize();
-        const imageBytes = await fetch(sig.dataUrl).then((res) => res.arrayBuffer());
-        const embeddedImg = await pdfDoc.embedPng(imageBytes);
-        const pdfX = (sig.x / 100) * width;
-        const pdfWidth = (sig.width / 100) * width;
-        const pdfHeight = (sig.height / 100) * height;
-        const pdfY = height - (sig.y / 100) * height - pdfHeight;
-        targetPage.drawImage(embeddedImg, { x: pdfX, y: pdfY, width: pdfWidth, height: pdfHeight });
-      }
-
-      const pdfBytes = await pdfDoc.save({ useObjectStreams: false });
-      const pdfArrayBuffer = new Uint8Array(pdfBytes).buffer;
-      const blob = new Blob([pdfArrayBuffer], { type: "application/pdf" });
-      setDownloadUrl(URL.createObjectURL(blob));
-    } catch (err: any) {
-      console.error(err);
-      setError("An error occurred while burning signatures into the PDF.");
-    } finally {
-      setProcessing(false);
-    }
-  }
+  const faqSchema = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: [
+      {
+        "@type": "Question",
+        name: "Are my confidential contracts uploaded to any server when signing a PDF?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "No. All PDF rendering and signature embedding happen 100% locally inside your web browser using pdf-lib and PDF.js. Your legal contracts, NDAs, and signature graphics never leave your device.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "What ways can I create a signature in MyToolzy Sign PDF?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "You can create your signature in three ways: draw it freehand using your mouse, trackpad, or touchscreen; type your full name in calligraphic signature fonts; or upload an existing PNG, JPG, or WebP signature or company stamp image.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Can I add signatures or initials to multiple pages of the same PDF?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Yes. Use the page navigation controls below the document preview to switch between pages and place signatures, initials, or stamps on as many pages as required before downloading.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Are electronic signatures added to PDFs legally valid?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "In most jurisdictions—including under the US ESIGN Act, UETA, and EU eIDAS—standard electronic signatures embedded into PDF contracts, offer letters, and agreements are legally recognized when both parties consent to sign electronically.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Can I upload a transparent PNG company stamp or seal?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Yes. Switch to the Upload tab in the signature modal and select a transparent PNG image of your rubber stamp, business seal, or scanned handwritten signature to overlay it cleanly onto any page.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Does Sign PDF work on mobile phones and tablets with touchscreens?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "Yes. Our signature drawing pad and PDF placement canvas support full multi-touch gestures so you can draw smooth signatures with your finger or stylus and drag them into position on iPhone, iPad, and Android.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "Is there any watermark or limit on how many PDFs I can sign?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "No. MyToolzy is 100% free with zero watermarks, no page restrictions, and no account signup required.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "How do I lock a signed PDF so nobody can edit it afterward?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "After downloading your signed PDF, run it through our free Protect PDF tool to add password encryption and restrict unauthorized modifications.",
+        },
+      },
+      {
+        "@type": "Question",
+        name: "What if my PDF is currently password-protected and cannot be signed?",
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: "If your PDF has an open password or permission lock, decrypt it first with our free Unlock PDF tool, then upload the unlocked file here to place your signature.",
+        },
+      },
+    ],
+  };
 
   return (
-    <div className="w-full min-h-screen bg-white text-neutral-900 font-sans">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
-        <h1 className="text-2xl sm:text-3xl font-bold mb-2">Sign PDF Document</h1>
-        <p className="text-neutral-600 mb-6 sm:mb-8 text-sm sm:text-base">
-          Add electronic signatures, custom initials, or company stamps — processed 100% locally in your browser.
-        </p>
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(webAppSchema) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
+      />
 
-        {/* File Dropzone */}
-        {!file && (
-          <div
-            onClick={() => fileInputRef.current?.click()}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              if (e.dataTransfer.files?.[0]) handleFile(e.dataTransfer.files[0]);
-            }}
-            className="border-2 border-dashed border-neutral-200 rounded-xl p-10 sm:p-16 text-center cursor-pointer hover:border-teal-400 transition-colors bg-white max-w-3xl mx-auto"
+      <main className="bg-white text-neutral-900 min-h-screen">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10">
+          {/* Visible Breadcrumb */}
+          <nav
+            className="text-sm text-neutral-600 mb-4 flex items-center gap-2"
+            aria-label="Breadcrumb"
           >
-            <div className="text-4xl mb-3">✍️</div>
-            <p className="font-semibold text-base sm:text-lg mb-1">Drop your PDF file here</p>
-            <p className="text-sm text-neutral-500">
-              or <span className="text-teal-600 underline font-medium">choose PDF file</span>
-            </p>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/pdf"
-              className="hidden"
-              onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
-            />
+            <Link href="/" className="hover:text-teal-600 transition">
+              Home
+            </Link>
+            <span>/</span>
+            <Link href="/tools" className="hover:text-teal-600 transition">
+              Tools
+            </Link>
+            <span>/</span>
+            <span className="text-neutral-900 font-medium">Sign PDF</span>
+          </nav>
+
+          <h1 className="text-3xl sm:text-4xl font-bold mb-3 text-neutral-900 tracking-tight">
+            Sign PDF Online Free — Add Electronic Signatures & Stamps
+          </h1>
+          <p className="text-neutral-600 mb-8 text-base leading-relaxed max-w-3xl">
+            Draw your signature freehand, type calligraphic initials, or upload
+            a transparent company stamp onto any PDF document. Runs{" "}
+            <strong>100% locally in your browser</strong>—your contracts and
+            signatures never touch an external server.
+          </p>
+
+          {/* Interactive Client Tool */}
+          <SignPdfTool />
+
+          {/* Client-Side Privacy Banner */}
+          <div className="mt-8 p-4 bg-teal-50/60 border border-teal-100 rounded-xl flex flex-wrap items-center justify-between gap-2 text-sm text-teal-900">
+            <span>
+              <strong>100% Client-Side Privacy:</strong> Your PDF contracts and
+              signatures are rendered and merged directly in your browser
+              memory—never uploaded to any cloud server.
+            </span>
+            <span className="text-neutral-500 text-xs">
+              Last updated: November 2026
+            </span>
           </div>
-        )}
 
-        {/* Workspace Grid */}
-        {file && (
-          <div className="flex flex-col lg:grid lg:grid-cols-3 gap-6 lg:gap-8 items-start">
+          {/* 1200+ Words Comprehensive SEO Article */}
+          <article className="mt-14 space-y-10 text-neutral-800 text-base leading-relaxed border-t border-neutral-200 pt-10 max-w-5xl">
+            <section>
+              <h2 className="text-2xl font-bold text-neutral-900 mb-3">
+                What Is an Online PDF Signer and Why Use Browser-Based Signing?
+              </h2>
+              <p>
+                Printing a PDF contract just to sign it with a ballpoint pen,
+                scanning every page back into your computer, and emailing a
+                grainy scan wastes paper, ink, and valuable time. Whether you
+                are closing a freelance client proposal, signing an employment
+                offer letter, approving a commercial invoice, or executing a
+                Non-Disclosure Agreement (NDA), an online{" "}
+                <strong>Sign PDF</strong> tool lets you place crisp, permanent
+                electronic signatures onto any page in seconds.
+              </p>
+              <p className="mt-3">
+                Unlike subscription e-signature platforms that require account
+                registration, enforce monthly document quotas, or upload your
+                confidential legal agreements to third-party cloud storage,
+                MyToolzy burns your signature directly into the PDF structure
+                inside your local web browser.
+              </p>
+            </section>
 
-            {/* ── Sidebar — top on mobile ── */}
-            <div className="order-1 lg:order-2 lg:col-span-1 border border-neutral-200 rounded-xl p-4 sm:p-6 space-y-4 sm:space-y-6 bg-white shadow-sm w-full">
-              <div>
-                <p className="font-semibold text-sm text-neutral-900 break-all">{file.name}</p>
-                <p className="text-xs text-neutral-500 mt-0.5">Size: {humanSize(file.size)}</p>
+            <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              <div className="p-5 border border-neutral-200 rounded-xl bg-neutral-50/60">
+                <h3 className="font-bold text-base text-neutral-900 mb-2">
+                  Draw Handwritten Signatures
+                </h3>
+                <p className="text-sm text-neutral-600 leading-relaxed">
+                  Use your mouse, laptop trackpad, Apple Pencil, or touchscreen
+                  finger to sketch a natural wet-ink style signature with custom
+                  ink colors and stroke thickness.
+                </p>
               </div>
+              <div className="p-5 border border-neutral-200 rounded-xl bg-neutral-50/60">
+                <h3 className="font-bold text-base text-neutral-900 mb-2">
+                  Type Calligraphic Signatures
+                </h3>
+                <p className="text-sm text-neutral-600 leading-relaxed">
+                  Type your full name or initials and pick from refined script
+                  and handwriting styles in classic black, navy blue, or teal
+                  ink.
+                </p>
+              </div>
+              <div className="p-5 border border-neutral-200 rounded-xl bg-neutral-50/60">
+                <h3 className="font-bold text-base text-neutral-900 mb-2">
+                  Upload Company Stamps & Seals
+                </h3>
+                <p className="text-sm text-neutral-600 leading-relaxed">
+                  Import a transparent PNG, JPG, or WebP image of your official
+                  company stamp, authorization seal, or scanned signature and
+                  resize it to fit any signature box.
+                </p>
+              </div>
+            </section>
 
-              <div className="space-y-3 border-t border-neutral-100 pt-4">
-                <button
-                  onClick={() => setIsModalOpen(true)}
-                  className="w-full border border-teal-600 text-teal-600 text-xs font-semibold py-2.5 rounded-md hover:bg-teal-50 transition"
+            <section>
+              <h2 className="text-xl font-bold text-neutral-900 mb-3">
+                How to Sign a PDF Document Online in 4 Easy Steps
+              </h2>
+              <ol className="list-decimal list-inside space-y-2.5 text-sm md:text-base text-neutral-700">
+                <li>
+                  <strong>Upload Your PDF File:</strong> Drag and drop your{" "}
+                  <code>.pdf</code> document into the upload zone above, or
+                  click to browse from your desktop or mobile device.
+                </li>
+                <li>
+                  <strong>Create Your Signature or Stamp:</strong> Choose{" "}
+                  <em>Draw</em> to sketch freehand, <em>Type</em> for a script
+                  signature, or <em>Upload</em> to insert an existing PNG/JPG
+                  signature or stamp.
+                </li>
+                <li>
+                  <strong>Position & Resize on Any Page:</strong> Drag the
+                  signature overlay into the exact signature line, adjust width
+                  and height percentages in the sidebar, and use Prev/Next to
+                  sign additional pages.
+                </li>
+                <li>
+                  <strong>Apply & Download Signed PDF:</strong> Click{" "}
+                  <strong>Apply & Burn Signatures</strong> to embed your
+                  signature permanently into the PDF, then download the signed
+                  copy immediately.
+                </li>
+              </ol>
+            </section>
+
+            <section>
+              <h2 className="text-xl font-bold text-neutral-900 mb-4">
+                Common Business & Personal Use Cases for Signing PDFs
+              </h2>
+              <div className="space-y-4 text-sm md:text-base">
+                <div>
+                  <h3 className="font-semibold text-neutral-900">
+                    1. Client Contracts, Freelance Proposals, and NDAs
+                  </h3>
+                  <p className="text-neutral-600 mt-1">
+                    Draft your agreement in Word, convert it with our{" "}
+                    <Link
+                      href="/tools/word-to-pdf"
+                      className="text-teal-600 underline font-medium"
+                    >
+                      Word to PDF
+                    </Link>{" "}
+                    converter, place your signature and company stamp on the
+                    execution page, and return a clean, uneditable PDF to your
+                    client within minutes.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900">
+                    2. HR Offer Letters, Onboarding Forms, and Tax Declarations
+                  </h3>
+                  <p className="text-neutral-600 mt-1">
+                    Remote employees and contractors can sign onboarding packets
+                    directly from a smartphone or laptop without visiting a
+                    print shop. If you only need to extract and sign a single
+                    signature sheet from a 40-page packet, use{" "}
+                    <Link
+                      href="/tools/split-pdf"
+                      className="text-teal-600 underline font-medium"
+                    >
+                      Split PDF
+                    </Link>{" "}
+                    first.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900">
+                    3. Purchase Orders, Delivery Notes, and Certified Invoices
+                  </h3>
+                  <p className="text-neutral-600 mt-1">
+                    E-commerce suppliers, logistics managers, and accounting
+                    teams can stamp “Approved” or “Paid”
+                    seals alongside authorized signatures onto billing PDFs,
+                    then shrink the final document with{" "}
+                    <Link
+                      href="/tools/compress-pdf"
+                      className="text-teal-600 underline font-medium"
+                    >
+                      Compress PDF
+                    </Link>{" "}
+                    before archiving.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section>
+              <h2 className="text-xl font-bold text-neutral-900 mb-3">
+                Best Practices for Professional PDF Signatures
+              </h2>
+              <ul className="list-disc list-inside space-y-2 text-sm md:text-base text-neutral-700">
+                <li>
+                  <strong>Use Dark Blue or Black Ink for Official Forms:</strong>{" "}
+                  Navy blue (<code>#1e3a8a</code>) or solid black (
+                  <code>#000000</code>) ink offers crisp readability both on
+                  screen and when printed on monochrome office printers.
+                </li>
+                <li>
+                  <strong>Prefer Transparent PNGs for Uploaded Stamps:</strong>{" "}
+                  When uploading a scanned signature or rubber stamp, use a
+                  transparent PNG background so it blends cleanly over lines
+                  and form borders without hiding underlying text.
+                </li>
+                <li>
+                  <strong>Protect Signed Agreements Before Sharing:</strong>{" "}
+                  Once both parties have signed, secure the final PDF against
+                  unauthorized edits using our{" "}
+                  <Link
+                    href="/tools/protect-pdf"
+                    className="text-teal-600 underline font-medium"
+                  >
+                    Protect PDF
+                  </Link>{" "}
+                  tool.
+                </li>
+                <li>
+                  <strong>Unlock Restricted Forms First:</strong> If a form
+                  blocks modifications due to owner permissions, run it through{" "}
+                  <Link
+                    href="/tools/unlock-pdf"
+                    className="text-teal-600 underline font-medium"
+                  >
+                    Unlock PDF
+                  </Link>{" "}
+                  before applying your signature.
+                </li>
+              </ul>
+            </section>
+
+            {/* Visible FAQs Matching FAQPage Schema */}
+            <section className="pt-6 border-t border-neutral-200">
+              <h2 className="text-xl font-bold text-neutral-900 mb-6">
+                Frequently Asked Questions
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Are my confidential contracts uploaded to any server when
+                    signing a PDF?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    No. All PDF rendering and signature embedding happen 100%
+                    locally inside your web browser using pdf-lib and PDF.js.
+                    Your legal contracts, NDAs, and signature graphics never
+                    leave your device.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    What ways can I create a signature in MyToolzy Sign PDF?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    You can create your signature in three ways: draw it
+                    freehand using your mouse, trackpad, or touchscreen; type
+                    your full name in calligraphic signature fonts; or upload an
+                    existing PNG, JPG, or WebP signature or company stamp image.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Can I add signatures or initials to multiple pages of the
+                    same PDF?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    Yes. Use the page navigation controls below the document
+                    preview to switch between pages and place signatures,
+                    initials, or stamps on as many pages as required before
+                    downloading.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Are electronic signatures added to PDFs legally valid?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    In most jurisdictions—including under the US ESIGN Act,
+                    UETA, and EU eIDAS—standard electronic signatures embedded
+                    into PDF contracts, offer letters, and agreements are
+                    legally recognized when both parties consent to sign
+                    electronically.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Can I upload a transparent PNG company stamp or seal?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    Yes. Switch to the Upload tab in the signature modal and
+                    select a transparent PNG image of your rubber stamp,
+                    business seal, or scanned handwritten signature to overlay it
+                    cleanly onto any page.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Does Sign PDF work on mobile phones and tablets with
+                    touchscreens?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    Yes. Our signature drawing pad and PDF placement canvas
+                    support full multi-touch gestures so you can draw smooth
+                    signatures with your finger or stylus and drag them into
+                    position on iPhone, iPad, and Android.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    Is there any watermark or limit on how many PDFs I can sign?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    No. MyToolzy is 100% free with zero watermarks, no page
+                    restrictions, and no account signup required.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    How do I lock a signed PDF so nobody can edit it afterward?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    After downloading your signed PDF, run it through our free
+                    Protect PDF tool to add password encryption and restrict
+                    unauthorized modifications.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-neutral-900 mb-1">
+                    What if my PDF is currently password-protected and cannot be
+                    signed?
+                  </h3>
+                  <p className="text-neutral-600 leading-relaxed">
+                    If your PDF has an open password or permission lock, decrypt
+                    it first with our free Unlock PDF tool, then upload the
+                    unlocked file here to place your signature.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            {/* Trust Footer Links */}
+            <div className="pt-6 border-t border-neutral-200 flex flex-wrap gap-4 text-sm text-neutral-600">
+              <Link href="/about" className="hover:text-teal-600 transition">
+                About MyToolzy
+              </Link>
+              <span>·</span>
+              <Link href="/privacy" className="hover:text-teal-600 transition">
+                Privacy Policy
+              </Link>
+              <span>·</span>
+              <Link href="/contact" className="hover:text-teal-600 transition">
+                Contact Support
+              </Link>
+            </div>
+
+            {/* Related Tools Grid */}
+            <section className="pt-8 border-t border-neutral-200">
+              <h2 className="text-lg font-bold mb-4 text-neutral-900">
+                Explore Related PDF & Document Tools
+              </h2>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                <Link
+                  href="/tools/protect-pdf"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
                 >
-                  + Add Signature or Stamp
-                </button>
-              </div>
-
-              {activeSigId && (
-                <div className="space-y-3 border-t border-neutral-100 pt-4">
-                  <label className="block text-xs font-semibold text-neutral-700">Adjust Dimensions (%)</label>
-                  <div className="grid grid-cols-2 gap-3 text-xs">
-                    <div>
-                      <span className="text-[11px] text-neutral-500">Width</span>
-                      <input
-                        type="number" min={10} max={80}
-                        value={signatures.find((s) => s.id === activeSigId)?.width || 30}
-                        onChange={(e) =>
-                          setSignatures((prev) =>
-                            prev.map((s) => s.id === activeSigId ? { ...s, width: Number(e.target.value) } : s)
-                          )
-                        }
-                        className="w-full px-3 py-1.5 border border-neutral-200 rounded-md text-xs mt-1 bg-white focus:outline-none focus:border-teal-600"
-                      />
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-neutral-500">Height</span>
-                      <input
-                        type="number" min={5} max={50}
-                        value={signatures.find((s) => s.id === activeSigId)?.height || 15}
-                        onChange={(e) =>
-                          setSignatures((prev) =>
-                            prev.map((s) => s.id === activeSigId ? { ...s, height: Number(e.target.value) } : s)
-                          )
-                        }
-                        className="w-full px-3 py-1.5 border border-neutral-200 rounded-md text-xs mt-1 bg-white focus:outline-none focus:border-teal-600"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <button
-                onClick={handleSignPdf}
-                disabled={processing || signatures.length === 0}
-                className="w-full bg-teal-600 text-white text-sm font-semibold py-2.5 rounded-md hover:bg-teal-700 transition disabled:opacity-50 cursor-pointer shadow-sm"
-              >
-                {processing ? "Signing Document..." : "Apply & Burn Signatures"}
-              </button>
-
-              {error && <p className="text-red-500 text-xs">{error}</p>}
-
-              {downloadUrl && (
-                <div className="border border-neutral-200 rounded-lg p-4 bg-teal-50/30 space-y-2">
-                  <span className="text-xs font-semibold text-teal-900 block">PDF Signed Successfully!</span>
-                  <a
-                    href={downloadUrl}
-                    download={file.name.replace(".pdf", "-signed.pdf")}
-                    className="block w-full text-center bg-teal-600 text-white text-xs font-semibold py-2 rounded hover:bg-teal-700 transition"
-                  >
-                    Download Signed PDF
-                  </a>
-                </div>
-              )}
-            </div>
-
-            {/* ── PDF Canvas — below sidebar on mobile ── */}
-            <div className="order-2 lg:order-1 lg:col-span-2 bg-neutral-50 rounded-xl p-3 sm:p-6 flex flex-col items-center justify-center min-h:400px ; border border-neutral-200 relative select-none w-full overflow-hidden">
-              <div
-                ref={pdfContainerRef}
-                onMouseMove={handleMouseMoveSig}
-                onMouseUp={handleMouseUpSig}
-                onMouseLeave={handleMouseUpSig}
-                // ── Touch events for drag on PDF ──
-                onTouchMove={(e) => { e.preventDefault(); handleTouchMoveSig(e); }}
-                onTouchEnd={handleTouchEndSig}
-                style={{ touchAction: "none" }}
-                className="relative border border-neutral-200 shadow-sm bg-white overflow-hidden w-full"
-              >
-                {/* ── FIX: Canvas fills container width ── */}
-                <canvas
-                  ref={pdfCanvasRef}
-                  className="block w-full h-auto"
-                />
-
-                {signatures
-                  .filter((s) => s.page === pageIndex)
-                  .map((sig) => {
-                    const isActive = sig.id === activeSigId;
-                    return (
-                      <div
-                        key={sig.id}
-                        onMouseDown={(e) => handleMouseDownSig(e, sig.id)}
-                        onTouchStart={(e) => handleTouchDownSig(e, sig.id)}
-                        style={{
-                          left: `${sig.x}%`,
-                          top: `${sig.y}%`,
-                          width: `${sig.width}%`,
-                          height: `${sig.height}%`,
-                          touchAction: "none",
-                        }}
-                        className={`absolute cursor-move flex items-center justify-center p-1 group ${
-                          isActive
-                            ? "border-2 border-teal-600 bg-teal-600/10 shadow-sm"
-                            : "border border-dashed border-neutral-400 hover:border-teal-500"
-                        }`}
-                      >
-                        <img
-                          src={sig.dataUrl}
-                          alt="Signature"
-                          className="w-full h-full object-contain pointer-events-none"
-                        />
-                        <button
-                          onClick={(e) => { e.stopPropagation(); removeSignature(sig.id); }}
-                          className="absolute -top-3 -right-3 bg-red-500 text-white w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center shadow z-10"
-                          title="Remove"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    );
-                  })}
-              </div>
-
-              {totalPages > 1 && (
-                <div className="flex items-center gap-3 mt-4 bg-white px-4 py-2 rounded-md border border-neutral-200 text-xs font-medium">
-                  <button
-                    disabled={pageIndex <= 1}
-                    onClick={() => setPageIndex((p) => Math.max(1, p - 1))}
-                    className="px-2.5 py-1 rounded bg-neutral-100 hover:bg-neutral-200 disabled:opacity-40"
-                  >
-                    ◀ Prev
-                  </button>
-                  <span>Page {pageIndex} of {totalPages}</span>
-                  <button
-                    disabled={pageIndex >= totalPages}
-                    onClick={() => setPageIndex((p) => Math.min(totalPages, p + 1))}
-                    className="px-2.5 py-1 rounded bg-neutral-100 hover:bg-neutral-200 disabled:opacity-40"
-                  >
-                    Next ▶
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ── MODAL ── */}
-        {isModalOpen && (
-          <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-            <div className="bg-white rounded-t-2xl sm:rounded-xl shadow-xl border border-neutral-200 w-full sm:max-w-xl p-5 sm:p-6 space-y-5 sm:space-y-6 max-h-[92vh] overflow-y-auto">
-              <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
-                <h3 className="text-base sm:text-lg font-bold text-neutral-900">Create Your Signature</h3>
-                <button onClick={() => setIsModalOpen(false)} className="text-neutral-400 hover:text-neutral-600 font-bold text-lg">✕</button>
-              </div>
-
-              {/* Tabs */}
-              <div className="flex border-b border-neutral-200 text-xs font-semibold overflow-x-auto">
-                {(["draw", "type", "upload"] as const).map((tab) => (
-                  <button
-                    key={tab}
-                    onClick={() => setActiveTab(tab)}
-                    className={`pb-2 px-3 sm:px-4 border-b-2 transition whitespace-nowrap ${
-                      activeTab === tab
-                        ? "border-teal-600 text-teal-600 font-bold"
-                        : "border-transparent text-neutral-500 hover:text-neutral-800"
-                    }`}
-                  >
-                    {tab === "draw" && "✏️ Draw"}
-                    {tab === "type" && "⌨️ Type"}
-                    {tab === "upload" && "📁 Upload"}
-                  </button>
-                ))}
-              </div>
-
-              {/* Draw Tab */}
-              {activeTab === "draw" && (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-semibold text-neutral-600 mr-1">Color:</span>
-                      {colorPresets.map((c) => (
-                        <button
-                          key={c.hex}
-                          type="button"
-                          onClick={() => setDrawColor(c.hex)}
-                          style={{ backgroundColor: c.hex }}
-                          className={`w-6 h-6 rounded-full border border-neutral-300 transition ${
-                            drawColor === c.hex ? "ring-2 ring-teal-600 ring-offset-1 scale-110" : ""
-                          }`}
-                          title={c.name}
-                        />
-                      ))}
-                      <input
-                        type="color" value={drawColor}
-                        onChange={(e) => setDrawColor(e.target.value)}
-                        className="w-7 h-7 rounded cursor-pointer border-none bg-transparent"
-                      />
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-neutral-600">Size:</span>
-                      <input
-                        type="range" min="1" max="8" value={drawLineWidth}
-                        onChange={(e) => setDrawLineWidth(Number(e.target.value))}
-                        className="w-20 accent-teal-600 cursor-pointer"
-                      />
-                    </div>
-                  </div>
-
-                  {/* ── FIX: Touch-enabled draw canvas ── */}
-                  <div className="border border-neutral-200 rounded-lg bg-neutral-50 flex items-center justify-center overflow-hidden">
-                    <canvas
-                      ref={drawCanvasRef}
-                      width={500}
-                      height={160}
-                      onMouseDown={startDraw}
-                      onMouseMove={draw}
-                      onMouseUp={stopDraw}
-                      onMouseLeave={stopDraw}
-                      onTouchStart={startDrawTouch}
-                      onTouchMove={drawTouch}
-                      onTouchEnd={stopDrawTouch}
-                      style={{ touchAction: "none" }}
-                      className="cursor-crosshair bg-white rounded-lg shadow-inner w-full"
-                    />
-                  </div>
-
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-neutral-400">Draw your signature above</span>
-                    <button onClick={clearDrawCanvas} className="text-red-500 hover:underline font-semibold">
-                      Clear
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Type Tab */}
-              {activeTab === "type" && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-neutral-700 mb-1">Full Name / Text:</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Ather Usman"
-                        value={typedText}
-                        onChange={(e) => setTypedText(e.target.value)}
-                        className="w-full px-3 py-2 border border-neutral-200 rounded-md text-sm focus:outline-none focus:border-teal-600"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-neutral-700 mb-1">Text Color:</label>
-                      <div className="flex items-center gap-2 pt-1 flex-wrap">
-                        {colorPresets.map((c) => (
-                          <button
-                            key={c.hex}
-                            type="button"
-                            onClick={() => setTypedColor(c.hex)}
-                            style={{ backgroundColor: c.hex }}
-                            className={`w-6 h-6 rounded-full border border-neutral-300 transition ${
-                              typedColor === c.hex ? "ring-2 ring-teal-600 ring-offset-1 scale-110" : ""
-                            }`}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-neutral-700 mb-1">Typography Style:</label>
-                    <div className="grid grid-cols-3 gap-2 text-xs">
-                      {[
-                        { key: "font-brush", label: "Classic Cursive" },
-                        { key: "font-script", label: "Elegant Script" },
-                        { key: "font-hand", label: "Handwriting" },
-                      ].map((f) => (
-                        <button
-                          key={f.key}
-                          type="button"
-                          onClick={() => setSelectedFontStyle(f.key)}
-                          className={`p-2 border rounded-md text-center italic ${
-                            selectedFontStyle === f.key
-                              ? "border-teal-600 bg-teal-50/50 font-bold"
-                              : "border-neutral-200"
-                          }`}
-                        >
-                          {f.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="p-6 border border-neutral-200 rounded-lg bg-neutral-50 text-center flex items-center justify-center min-h:90px;">
-                    <span style={{ color: typedColor }} className="text-3xl italic font-serif">
-                      {typedText || "Signature Preview"}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {/* Upload Tab */}
-              {activeTab === "upload" && (
-                <div
-                  onClick={() => signatureInputRef.current?.click()}
-                  className="border-2 border-dashed border-neutral-200 rounded-lg p-8 text-center cursor-pointer hover:border-teal-400 transition"
+                  Protect PDF
+                </Link>
+                <Link
+                  href="/tools/unlock-pdf"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
                 >
-                  <div className="text-3xl mb-2">📷</div>
-                  <p className="text-xs font-semibold text-neutral-700 mb-1">Upload Signature or Stamp</p>
-                  <p className="text-[11px] text-neutral-400">PNG (Transparent), JPG, or WebP</p>
-                  <input
-                    ref={signatureInputRef}
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => e.target.files?.[0] && handleImageUpload(e.target.files[0])}
-                  />
-                </div>
-              )}
-
-              {activeTab !== "upload" && (
-                <div className="flex justify-end gap-3 border-t border-neutral-100 pt-4">
-                  <button
-                    type="button"
-                    onClick={() => setIsModalOpen(false)}
-                    className="px-4 py-2 border border-neutral-200 text-xs font-semibold rounded-md text-neutral-600 hover:bg-neutral-50"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={applyCreatedSignature}
-                    className="px-4 py-2 bg-teal-600 text-white text-xs font-semibold rounded-md hover:bg-teal-700 transition"
-                  >
-                    Add to Document
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        <p className="text-xs text-neutral-400 mt-10">
-          Document signing runs locally in your browser. Nothing is uploaded to a server.
-        </p>
-      </div>
-    </div>
+                  Unlock PDF
+                </Link>
+                <Link
+                  href="/tools/split-pdf"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  Split PDF
+                </Link>
+                <Link
+                  href="/tools/compress-pdf"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  Compress PDF
+                </Link>
+                <Link
+                  href="/tools/word-to-pdf"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  Word to PDF
+                </Link>
+                <Link
+                  href="/tools/pdf-to-word"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  PDF to Word
+                </Link>
+                <Link
+                  href="/tools/crop-pdf"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  Crop PDF
+                </Link>
+                <Link
+                  href="/tools/ai-pdf-summarizer"
+                  className="p-3 border border-neutral-200 rounded-md hover:border-teal-500 hover:text-teal-600 transition font-medium text-center bg-white"
+                >
+                  AI PDF Summarizer
+                </Link>
+              </div>
+            </section>
+          </article>
+        </div>
+      </main>
+    </>
   );
 }
